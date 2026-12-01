@@ -369,6 +369,24 @@ class AuthTokenManagerTest {
         }
 
         @Test
+        fun `intercept should add the auth token when the base path has consecutive slashes`() {
+            every { mockAuthTokenProvider.getAuthTokenDataOrNull() } returns AUTH_TOKEN_DATA.copy(
+                baseApiUrl = "https://vault.example.com//bitwarden/api",
+                baseIdentityUrl = "https://vault.example.com//bitwarden/identity",
+                baseEventsUrl = "https://vault.example.com//bitwarden/events",
+            )
+            val request = Request.Builder()
+                .url("https://vault.example.com//bitwarden/api/sync")
+                .build()
+
+            val response = authTokenManager.intercept(
+                chain = FakeInterceptorChain(request = request),
+            )
+
+            assertEquals("Bearer $ACCESS_TOKEN", response.request.header("Authorization"))
+        }
+
+        @Test
         fun `intercept should add the auth token when the request is for the identity server`() {
             every { mockAuthTokenProvider.getAuthTokenDataOrNull() } returns AUTH_TOKEN_DATA
             val request = Request.Builder().url("$BASE_IDENTITY_URL/accounts/prelogin").build()

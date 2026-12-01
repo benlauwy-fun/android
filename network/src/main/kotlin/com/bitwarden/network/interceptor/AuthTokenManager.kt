@@ -182,7 +182,7 @@ private fun AuthTokenData.isForServerOf(url: HttpUrl): Boolean =
 
 private fun HttpUrl.isUnder(baseUrl: String): Boolean {
     val base = baseUrl.toHttpUrlOrNull() ?: return false
-    val basePathSegments = base.pathSegments.filter { it.isNotEmpty() }
+    val basePathSegments = base.pathSegments.dropLastWhile { it.isEmpty() }
     return scheme == base.scheme &&
         host == base.host &&
         port == base.port &&
