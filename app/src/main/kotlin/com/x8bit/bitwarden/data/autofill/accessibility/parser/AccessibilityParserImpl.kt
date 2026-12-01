@@ -8,7 +8,7 @@ import com.x8bit.bitwarden.data.autofill.accessibility.model.FillableFields
 import com.x8bit.bitwarden.data.autofill.accessibility.parser.util.logAccessibilityNodeInfo
 import com.x8bit.bitwarden.data.autofill.accessibility.util.getSupportedBrowserOrNull
 import com.x8bit.bitwarden.data.autofill.accessibility.util.isEditText
-import com.x8bit.bitwarden.data.autofill.accessibility.util.isSafeToFill
+import com.x8bit.bitwarden.data.autofill.accessibility.util.isInNestedFrame
 import com.x8bit.bitwarden.data.autofill.accessibility.util.toUriOrNull
 import com.x8bit.bitwarden.data.platform.util.hasHttpProtocol
 
@@ -26,14 +26,18 @@ internal class AccessibilityParserImpl(
             .findAccessibilityNodeInfoList(rootNode = rootNode) {
                 it.isEditText || it.isPassword
             }
-            .filter { it.isSafeToFill }
-        val passwordNodes = nodes.filter { it.isPassword }
+            .filterNot { it.isInNestedFrame }
+        val passwordNodes = nodes.filter { it.isPassword && it.isVisibleToUser }
         return FillableFields(
-            usernameField = accessibilityNodeInfoManager.findUsernameAccessibilityNodeInfo(
-                uri = uri,
-                allNodes = nodes,
-                passwordNodes = passwordNodes,
-            ),
+            // Invisible fields stay in allNodes so that an invisible username is skipped rather
+            // than replaced by the field that precedes it.
+            usernameField = accessibilityNodeInfoManager
+                .findUsernameAccessibilityNodeInfo(
+                    uri = uri,
+                    allNodes = nodes,
+                    passwordNodes = passwordNodes,
+                )
+                ?.takeIf { it.isVisibleToUser },
             passwordFields = passwordNodes,
         )
     }
