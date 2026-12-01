@@ -218,17 +218,6 @@ class AccessibilityNodeInfoExtensionsTest {
     }
 
     @Test
-    fun `isInNestedFrame inside a web view nested in another web view should return true`() {
-        val outerWebView = mockNode(className = CLASS_NAME_WEB_VIEW)
-        val innerWebView = mockNode(className = CLASS_NAME_WEB_VIEW, parent = outerWebView)
-        val accessibilityNodeInfo = mockk<AccessibilityNodeInfo> {
-            every { parent } returns mockNode(parent = innerWebView)
-        }
-
-        assertTrue(accessibilityNodeInfo.isInNestedFrame)
-    }
-
-    @Test
     fun `isInNestedFrame inside a Chromium iframe should return true`() {
         listOf("iframe", "iframePresentational").forEach { role ->
             val webView = mockNode(className = CLASS_NAME_WEB_VIEW)
@@ -261,38 +250,6 @@ class AccessibilityNodeInfoExtensionsTest {
         }
 
         assertTrue(accessibilityNodeInfo.isInNestedFrame)
-    }
-
-    @Test
-    fun `isSafeToFill when not visible to the user should return false`() {
-        val accessibilityNodeInfo = mockk<AccessibilityNodeInfo> {
-            every { isVisibleToUser } returns false
-            every { parent } returns null
-        }
-
-        assertFalse(accessibilityNodeInfo.isSafeToFill)
-    }
-
-    @Test
-    fun `isSafeToFill when visible and inside a nested frame should return false`() {
-        val iframe = mockNode(chromeRole = "iframe", parent = mockNode())
-        val accessibilityNodeInfo = mockk<AccessibilityNodeInfo> {
-            every { isVisibleToUser } returns true
-            every { parent } returns iframe
-        }
-
-        assertFalse(accessibilityNodeInfo.isSafeToFill)
-    }
-
-    @Test
-    fun `isSafeToFill when visible and not inside a nested frame should return true`() {
-        val webView = mockNode(className = CLASS_NAME_WEB_VIEW, parent = mockNode())
-        val accessibilityNodeInfo = mockk<AccessibilityNodeInfo> {
-            every { isVisibleToUser } returns true
-            every { parent } returns webView
-        }
-
-        assertTrue(accessibilityNodeInfo.isSafeToFill)
     }
 
     private fun mockNode(

@@ -9,7 +9,6 @@ import com.x8bit.bitwarden.data.autofill.accessibility.model.KnownUsernameField
 private const val PACKAGE_NAME_BITWARDEN_PREFIX: String = "com.x8bit.bitwarden"
 private const val PACKAGE_NAME_SYSTEM_UI: String = "com.android.systemui"
 private const val PACKAGE_NAME_LAUNCHER_PARTIAL: String = "launcher"
-private const val CLASS_NAME_WEB_VIEW: String = "android.webkit.WebView"
 private const val EXTRAS_KEY_CHROME_ROLE: String = "AccessibilityNodeInfo.chromeRole"
 private const val EXTRAS_KEY_GECKO_ROLE: String = "AccessibilityNodeInfo.geckoRole"
 private const val MAX_ANCESTOR_DEPTH: Int = 500
@@ -54,22 +53,18 @@ val AccessibilityNodeInfo.isSystemPackage: Boolean
 
 /**
  * Returns true if this [AccessibilityNodeInfo] sits inside a nested frame, such as an `iframe`
- * embedded in a web page, or inside a web view nested in another web view. The origin of a nested
- * frame cannot be verified against the URL bar, so its fields must never be autofilled.
+ * embedded in a web page. The origin of a nested frame cannot be verified against the URL bar, so
+ * its fields must never be autofilled.
  *
  * Returns true when the ancestor chain is deeper than [MAX_ANCESTOR_DEPTH] so that an unverifiable
  * node is treated as unsafe.
  */
 val AccessibilityNodeInfo.isInNestedFrame: Boolean
     get() {
-        var webViewCount = 0
         var ancestor: AccessibilityNodeInfo? = this.parent
         repeat(times = MAX_ANCESTOR_DEPTH) {
             val node = ancestor ?: return false
             if (node.isNestedFrameContainer) return true
-            if (node.className?.toString() == CLASS_NAME_WEB_VIEW && ++webViewCount > 1) {
-                return true
-            }
             ancestor = node.parent
         }
         return ancestor != null
@@ -86,13 +81,6 @@ private val AccessibilityNodeInfo.isNestedFrameContainer: Boolean
         val geckoRole = extras.getCharSequence(EXTRAS_KEY_GECKO_ROLE)?.toString()
         return chromeRole in NESTED_FRAME_CHROME_ROLES || geckoRole in NESTED_FRAME_GECKO_ROLES
     }
-
-/**
- * Returns true if this [AccessibilityNodeInfo] is a field that is safe to autofill: it is visible
- * to the user and it is not inside a nested frame.
- */
-val AccessibilityNodeInfo.isSafeToFill: Boolean
-    get() = isVisibleToUser && !isInNestedFrame
 
 /**
  * Fills the [AccessibilityNodeInfo] text field with the [value] provided.
