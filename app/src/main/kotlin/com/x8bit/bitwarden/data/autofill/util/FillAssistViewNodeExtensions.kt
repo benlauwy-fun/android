@@ -38,11 +38,13 @@ private const val FIELD_KEY_LICENSE_NUMBER = "licenseNumber"
  * provided [hostRules]. Only view nodes whose [android.view.ViewStructure.HtmlInfo] attributes
  * match a [FillAssistRules.SelectorClause] are included; unmatched nodes are omitted (no
  * heuristic fallback). All identity classification is gated behind [isIdentityAutofillEnabled].
+ * Web domains reported by the view nodes are ignored unless [isWebDomainTrusted] is true.
  */
 internal fun AssistStructure.buildFillAssistViews(
     hostRules: List<FillAssistRules.HostRule>,
     urlBarWebsite: String?,
     isIdentityAutofillEnabled: Boolean,
+    isWebDomainTrusted: Boolean,
 ): List<AutofillView> =
     (0 until windowNodeCount)
         .mapNotNull { getWindowNodeAt(it).rootViewNode }
@@ -51,6 +53,7 @@ internal fun AssistStructure.buildFillAssistViews(
                 hostRules = hostRules,
                 parentWebsite = urlBarWebsite,
                 isIdentityAutofillEnabled = isIdentityAutofillEnabled,
+                isWebDomainTrusted = isWebDomainTrusted,
             )
         }
 
@@ -58,8 +61,9 @@ private fun AssistStructure.ViewNode.traverseForFillAssist(
     hostRules: List<FillAssistRules.HostRule>,
     parentWebsite: String?,
     isIdentityAutofillEnabled: Boolean,
+    isWebDomainTrusted: Boolean,
 ): List<AutofillView> {
-    val website = this.website ?: parentWebsite
+    val website = this.website?.takeIf { isWebDomainTrusted } ?: parentWebsite
     val ownViews = autofillId
         ?.let { id ->
             hostRules
@@ -119,6 +123,7 @@ private fun AssistStructure.ViewNode.traverseForFillAssist(
                 hostRules = hostRules,
                 parentWebsite = website,
                 isIdentityAutofillEnabled = isIdentityAutofillEnabled,
+                isWebDomainTrusted = isWebDomainTrusted,
             )
         }
     return ownViews + childViews

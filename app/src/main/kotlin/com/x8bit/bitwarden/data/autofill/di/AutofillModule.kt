@@ -1,6 +1,7 @@
 package com.x8bit.bitwarden.data.autofill.di
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.view.autofill.AutofillManager
 import com.bitwarden.core.data.manager.dispatcher.DispatcherManager
 import com.x8bit.bitwarden.data.auth.repository.AuthRepository
@@ -21,12 +22,15 @@ import com.x8bit.bitwarden.data.autofill.manager.browser.BrowserAutofillDialogMa
 import com.x8bit.bitwarden.data.autofill.manager.browser.BrowserThirdPartyAutofillEnabledManager
 import com.x8bit.bitwarden.data.autofill.manager.browser.BrowserThirdPartyAutofillEnabledManagerImpl
 import com.x8bit.bitwarden.data.autofill.manager.FillAssistManager
+import com.x8bit.bitwarden.data.autofill.manager.TrustedBrowserManager
+import com.x8bit.bitwarden.data.autofill.manager.TrustedBrowserManagerImpl
 import com.x8bit.bitwarden.data.autofill.parser.AutofillParser
 import com.x8bit.bitwarden.data.autofill.parser.AutofillParserImpl
 import com.x8bit.bitwarden.data.autofill.processor.AutofillProcessor
 import com.x8bit.bitwarden.data.autofill.processor.AutofillProcessorImpl
 import com.x8bit.bitwarden.data.autofill.provider.AutofillCipherProvider
 import com.x8bit.bitwarden.data.autofill.provider.AutofillCipherProviderImpl
+import com.x8bit.bitwarden.data.credentials.repository.PrivilegedAppRepository
 import com.x8bit.bitwarden.data.platform.datasource.disk.SettingsDiskSource
 import com.x8bit.bitwarden.data.platform.manager.FeatureFlagManager
 import com.x8bit.bitwarden.data.platform.manager.FirstTimeActionManager
@@ -104,11 +108,24 @@ object AutofillModule {
         settingsRepository: SettingsRepository,
         fillAssistManager: FillAssistManager,
         featureFlagManager: FeatureFlagManager,
+        trustedBrowserManager: TrustedBrowserManager,
     ): AutofillParser =
         AutofillParserImpl(
             settingsRepository = settingsRepository,
             fillAssistManager = fillAssistManager,
             featureFlagManager = featureFlagManager,
+            trustedBrowserManager = trustedBrowserManager,
+        )
+
+    @Singleton
+    @Provides
+    fun providesTrustedBrowserManager(
+        packageManager: PackageManager,
+        privilegedAppRepository: PrivilegedAppRepository,
+    ): TrustedBrowserManager =
+        TrustedBrowserManagerImpl(
+            packageManager = packageManager,
+            privilegedAppRepository = privilegedAppRepository,
         )
 
     @Singleton

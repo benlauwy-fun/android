@@ -1,6 +1,7 @@
 package com.x8bit.bitwarden.data.autofill.parser
 
 import android.app.assist.AssistStructure
+import android.content.ComponentName
 import android.net.Uri
 import android.net.Uri.parse
 import android.service.autofill.FillContext
@@ -11,13 +12,12 @@ import android.view.autofill.AutofillId
 import android.widget.inline.InlinePresentationSpec
 import com.bitwarden.core.data.manager.model.FlagKey
 import com.x8bit.bitwarden.data.autofill.manager.FillAssistManager
+import com.x8bit.bitwarden.data.autofill.manager.TrustedBrowserManager
 import com.x8bit.bitwarden.data.autofill.model.AutofillAppInfo
 import com.x8bit.bitwarden.data.autofill.model.AutofillPartition
 import com.x8bit.bitwarden.data.autofill.model.AutofillRequest
 import com.x8bit.bitwarden.data.autofill.model.AutofillView
 import com.x8bit.bitwarden.data.autofill.model.FillAssistRules
-import com.x8bit.bitwarden.data.autofill.model.ViewNodeTraversalData
-import com.x8bit.bitwarden.data.autofill.util.buildPackageNameOrNull
 import com.x8bit.bitwarden.data.autofill.util.buildUriOrNull
 import com.x8bit.bitwarden.data.autofill.util.getInlinePresentationSpecs
 import com.x8bit.bitwarden.data.autofill.util.getMaxInlineSuggestionsCount
@@ -35,6 +35,7 @@ import io.mockk.verify
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 
@@ -100,6 +101,12 @@ class AutofillParserTests {
         every { blockedAutofillUris } returns emptyList()
     }
     private val fillAssistManager: FillAssistManager = mockk()
+    private val activityComponent: ComponentName = mockk {
+        every { packageName } returns PACKAGE_NAME
+    }
+    private val trustedBrowserManager: TrustedBrowserManager = mockk {
+        every { isTrustedBrowser(packageName = any()) } returns true
+    }
     private val mutableFillAssistFlagFlow = MutableStateFlow(false)
     private val mutableIdentityAutofillFlagFlow = MutableStateFlow(false)
     private val featureFlagManager: FeatureFlagManager = mockk {
@@ -148,7 +155,6 @@ class AutofillParserTests {
             FillRequest::getMaxInlineSuggestionsCount,
             FillRequest::getInlinePresentationSpecs,
             AutofillView::buildUriOrNull,
-            List<ViewNodeTraversalData>::buildPackageNameOrNull,
         )
         every { cardViewNode.website } returns WEBSITE
         every { loginViewNode.website } returns WEBSITE
@@ -189,14 +195,13 @@ class AutofillParserTests {
                 isInlineAutofillEnabled = false,
             )
         } returns 0
-        every {
-            any<List<ViewNodeTraversalData>>().buildPackageNameOrNull(assistStructure)
-        } returns PACKAGE_NAME
+        every { assistStructure.activityComponent } returns activityComponent
         every { any<AutofillView>().buildUriOrNull(PACKAGE_NAME) } returns URI
         parser = AutofillParserImpl(
             settingsRepository = settingsRepository,
             fillAssistManager = fillAssistManager,
             featureFlagManager = featureFlagManager,
+            trustedBrowserManager = trustedBrowserManager,
         )
 
         mockkStatic(Uri::parse)
@@ -216,7 +221,6 @@ class AutofillParserTests {
             FillRequest::getMaxInlineSuggestionsCount,
             FillRequest::getInlinePresentationSpecs,
             AutofillView::buildUriOrNull,
-            List<ViewNodeTraversalData>::buildPackageNameOrNull,
         )
     }
 
@@ -258,9 +262,7 @@ class AutofillParserTests {
         // Setup
         val website = "https://m.facebook.com"
         val packageName = "com.microsoft.emmx"
-        every {
-            any<List<ViewNodeTraversalData>>().buildPackageNameOrNull(assistStructure)
-        } returns packageName
+        every { activityComponent.packageName } returns packageName
         every { assistStructure.windowNodeCount } returns 2
         // Override the idPackage to be Edge's package name.
         every { loginViewNode.idPackage } returns packageName
@@ -326,8 +328,83 @@ class AutofillParserTests {
                 autofillAppInfo = autofillAppInfo,
                 isInlineAutofillEnabled = true,
             )
-            any<List<ViewNodeTraversalData>>().buildPackageNameOrNull(assistStructure)
             any<AutofillView>().buildUriOrNull(packageName)
+        }
+    }
+
+    @Suppress("MaxLineLength")
+    @Test
+    fun `parse should drop view node web domains and use activity package when the app is not a trusted browser`() {
+        // Setup
+        every { trustedBrowserManager.isTrustedBrowser(packageName = PACKAGE_NAME) } returns false
+        every { loginViewNode.idPackage } returns "com.examplebank"
+        every { assistStructure.windowNodeCount } returns 1
+        every { assistStructure.getWindowNodeAt(0) } returns loginWindowNode
+        val spoofedAutofillView = AutofillView.Login.Username(
+            data = AutofillView.Data(
+                autofillId = loginAutofillId,
+                autofillOptions = emptyList(),
+                autofillType = AUTOFILL_TYPE,
+                isFocused = true,
+                textValue = null,
+                hasPasswordTerms = false,
+                website = WEBSITE,
+            ),
+        )
+        every {
+            loginViewNode.toAutofillView(
+                parentWebsite = any(),
+                isIdentityAutofillEnabled = any(),
+            )
+        } returns spoofedAutofillView
+        val verifiedAutofillView = spoofedAutofillView.copy(
+            data = spoofedAutofillView.data.copy(website = null),
+        )
+        val expected = AutofillRequest.Fillable(
+            ignoreAutofillIds = emptyList(),
+            inlinePresentationSpecs = inlinePresentationSpecs,
+            maxInlineSuggestionsCount = MAX_INLINE_SUGGESTION_COUNT,
+            packageName = PACKAGE_NAME,
+            partition = AutofillPartition.Login(views = listOf(verifiedAutofillView)),
+            uri = URI,
+        )
+
+        // Test
+        val actual = parser.parse(
+            autofillAppInfo = autofillAppInfo,
+            fillRequest = fillRequest,
+        )
+
+        // Verify
+        assertEquals(expected, actual)
+        verify(exactly = 1) {
+            trustedBrowserManager.isTrustedBrowser(packageName = PACKAGE_NAME)
+            verifiedAutofillView.buildUriOrNull(PACKAGE_NAME)
+        }
+        verify(exactly = 0) {
+            spoofedAutofillView.buildUriOrNull(any())
+        }
+    }
+
+    @Test
+    fun `parse should not use any package name when the activity component is missing`() {
+        // Setup
+        every { assistStructure.activityComponent } returns null
+        every { assistStructure.windowNodeCount } returns 1
+        every { assistStructure.getWindowNodeAt(0) } returns loginWindowNode
+        every { any<AutofillView>().buildUriOrNull(null) } returns null
+
+        // Test
+        val actual = parser.parse(
+            autofillAppInfo = autofillAppInfo,
+            fillRequest = fillRequest,
+        )
+
+        // Verify
+        assertNull((actual as? AutofillRequest.Fillable)?.packageName)
+        verify(exactly = 0) {
+            trustedBrowserManager.isTrustedBrowser(packageName = any())
+            any<AutofillView>().buildUriOrNull(ID_PACKAGE)
         }
     }
 
@@ -431,7 +508,6 @@ class AutofillParserTests {
                 autofillAppInfo = autofillAppInfo,
                 isInlineAutofillEnabled = true,
             )
-            any<List<ViewNodeTraversalData>>().buildPackageNameOrNull(assistStructure)
             any<AutofillView>().buildUriOrNull(PACKAGE_NAME)
         }
         verify(exactly = 0) {
@@ -495,7 +571,6 @@ class AutofillParserTests {
                 autofillAppInfo = autofillAppInfo,
                 isInlineAutofillEnabled = true,
             )
-            any<List<ViewNodeTraversalData>>().buildPackageNameOrNull(assistStructure)
             any<AutofillView>().buildUriOrNull(PACKAGE_NAME)
         }
     }
@@ -556,7 +631,6 @@ class AutofillParserTests {
                 autofillAppInfo = autofillAppInfo,
                 isInlineAutofillEnabled = true,
             )
-            any<List<ViewNodeTraversalData>>().buildPackageNameOrNull(assistStructure)
             any<AutofillView>().buildUriOrNull(PACKAGE_NAME)
         }
     }
@@ -811,7 +885,6 @@ class AutofillParserTests {
                 autofillAppInfo = autofillAppInfo,
                 isInlineAutofillEnabled = true,
             )
-            any<List<ViewNodeTraversalData>>().buildPackageNameOrNull(assistStructure)
             any<AutofillView>().buildUriOrNull(PACKAGE_NAME)
         }
     }
@@ -930,7 +1003,6 @@ class AutofillParserTests {
                 autofillAppInfo = autofillAppInfo,
                 isInlineAutofillEnabled = true,
             )
-            any<List<ViewNodeTraversalData>>().buildPackageNameOrNull(assistStructure)
             any<AutofillView>().buildUriOrNull(PACKAGE_NAME)
         }
     }
@@ -1006,7 +1078,6 @@ class AutofillParserTests {
                 autofillAppInfo = autofillAppInfo,
                 isInlineAutofillEnabled = true,
             )
-            any<List<ViewNodeTraversalData>>().buildPackageNameOrNull(assistStructure)
             any<AutofillView>().buildUriOrNull(PACKAGE_NAME)
         }
     }
@@ -1068,7 +1139,6 @@ class AutofillParserTests {
                 autofillAppInfo = autofillAppInfo,
                 isInlineAutofillEnabled = true,
             )
-            any<List<ViewNodeTraversalData>>().buildPackageNameOrNull(assistStructure)
             any<AutofillView>().buildUriOrNull(PACKAGE_NAME)
         }
     }
@@ -1205,7 +1275,6 @@ class AutofillParserTests {
                 autofillAppInfo = autofillAppInfo,
                 isInlineAutofillEnabled = false,
             )
-            any<List<ViewNodeTraversalData>>().buildPackageNameOrNull(assistStructure)
             any<AutofillView>().buildUriOrNull(PACKAGE_NAME)
         }
     }
@@ -1267,7 +1336,6 @@ class AutofillParserTests {
                 autofillAppInfo = autofillAppInfo,
                 isInlineAutofillEnabled = false,
             )
-            any<List<ViewNodeTraversalData>>().buildPackageNameOrNull(assistStructure)
             any<AutofillView>().buildUriOrNull(PACKAGE_NAME)
         }
     }
@@ -1314,7 +1382,6 @@ class AutofillParserTests {
 
         // Verify all tests
         verify(exactly = BLOCK_LISTED_URIS.size + remoteBlockList.size) {
-            any<List<ViewNodeTraversalData>>().buildPackageNameOrNull(assistStructure)
             any<AutofillView>().buildUriOrNull(PACKAGE_NAME)
         }
     }
@@ -2073,7 +2140,6 @@ class AutofillParserTests {
                 autofillAppInfo = autofillAppInfo,
                 isInlineAutofillEnabled = true,
             )
-            any<List<ViewNodeTraversalData>>().buildPackageNameOrNull(assistStructure)
             any<AutofillView>().buildUriOrNull(PACKAGE_NAME)
         }
     }

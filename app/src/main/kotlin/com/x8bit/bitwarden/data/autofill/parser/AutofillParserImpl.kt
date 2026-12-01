@@ -5,7 +5,9 @@ import android.service.autofill.FillRequest
 import android.view.autofill.AutofillId
 import androidx.core.net.toUri
 import com.bitwarden.core.data.manager.model.FlagKey
+import com.bitwarden.ui.platform.base.util.orNullIfBlank
 import com.x8bit.bitwarden.data.autofill.manager.FillAssistManager
+import com.x8bit.bitwarden.data.autofill.manager.TrustedBrowserManager
 import com.x8bit.bitwarden.data.autofill.model.AutofillAppInfo
 import com.x8bit.bitwarden.data.autofill.model.AutofillPartition
 import com.x8bit.bitwarden.data.autofill.model.AutofillRequest
@@ -15,7 +17,6 @@ import com.x8bit.bitwarden.data.autofill.parser.util.logViewNode
 import com.x8bit.bitwarden.data.autofill.parser.util.logWindowNodeEnd
 import com.x8bit.bitwarden.data.autofill.parser.util.logWindowNodeStart
 import com.x8bit.bitwarden.data.autofill.util.buildFillAssistViews
-import com.x8bit.bitwarden.data.autofill.util.buildPackageNameOrNull
 import com.x8bit.bitwarden.data.autofill.util.buildUriOrNull
 import com.x8bit.bitwarden.data.autofill.util.getInlinePresentationSpecs
 import com.x8bit.bitwarden.data.autofill.util.getMaxInlineSuggestionsCount
@@ -93,6 +94,7 @@ internal class AutofillParserImpl(
     private val settingsRepository: SettingsRepository,
     private val fillAssistManager: FillAssistManager,
     private val featureFlagManager: FeatureFlagManager,
+    private val trustedBrowserManager: TrustedBrowserManager,
 ) : AutofillParser {
     override fun parse(
         autofillAppInfo: AutofillAppInfo,
@@ -136,9 +138,17 @@ internal class AutofillParserImpl(
         // must classify exactly as it did before identity heuristics existed, so behaviors like
         // updateForMissingUsernameFields's Unused-only promotion keep working unchanged.
         val isIdentityAutofillEnabled = featureFlagManager.getFeatureFlag(FlagKey.IdentityAutofill)
+        // The OS replaces a forged activity component with the real one, so this is the only
+        // package name the requesting app cannot spoof.
+        val packageName = assistStructure.activityComponent?.packageName?.orNullIfBlank()
+        // Any app can report any web domain, so it is only trusted from a verified browser.
+        val isWebDomainTrusted = packageName
+            ?.let { trustedBrowserManager.isTrustedBrowser(packageName = it) } == true
         // Parse the `assistStructure` into internal models.
         val traversalDataList = assistStructure.traverse(
             isIdentityAutofillEnabled = isIdentityAutofillEnabled,
+            isWebDomainTrusted = isWebDomainTrusted,
+            urlBarId = packageName?.takeIf { isWebDomainTrusted }?.let { URL_BARS[it] },
         )
         val urlBarWebsite = traversalDataList
             .flatMap { it.urlBarWebsites }
@@ -168,9 +178,6 @@ internal class AutofillParserImpl(
             }
             ?: return AutofillRequest.Unfillable
 
-        val packageName = traversalDataList.buildPackageNameOrNull(
-            assistStructure = assistStructure,
-        )
         val uri = focusedView.buildUriOrNull(packageName = packageName)
 
         // The view is unfillable if the URI is block listed.
@@ -185,6 +192,7 @@ internal class AutofillParserImpl(
                 focusedView = focusedView,
                 urlBarWebsite = urlBarWebsite,
                 isIdentityAutofillEnabled = isIdentityAutofillEnabled,
+                isWebDomainTrusted = isWebDomainTrusted,
             )
         } else {
             autofillViews
@@ -261,6 +269,7 @@ internal class AutofillParserImpl(
         focusedView: AutofillView,
         urlBarWebsite: String?,
         isIdentityAutofillEnabled: Boolean,
+        isWebDomainTrusted: Boolean,
     ): List<AutofillView> {
         val hostRules = uri
             ?.takeUnless { it.startsWith("androidapp://") }
@@ -299,6 +308,7 @@ internal class AutofillParserImpl(
             hostRules = hostRules,
             urlBarWebsite = urlBarWebsite,
             isIdentityAutofillEnabled = isIdentityAutofillEnabled,
+            isWebDomainTrusted = isWebDomainTrusted,
         )
         // Fill-assist is authoritative for a partition its rules cover (guarded by
         // coversCurrentPartition above), so its views are used even when empty: for Login/Card
@@ -311,10 +321,14 @@ internal class AutofillParserImpl(
 }
 
 /**
- * Traverse the [AssistStructure] and convert it into a list of [ViewNodeTraversalData]s.
+ * Traverse the [AssistStructure] and convert it into a list of [ViewNodeTraversalData]s. Web
+ * domains reported by the view nodes are dropped unless [isWebDomainTrusted] is true. The
+ * [urlBarId] is the id entry of the verified browser's URL bar, if it has a known one.
  */
 private fun AssistStructure.traverse(
     isIdentityAutofillEnabled: Boolean,
+    isWebDomainTrusted: Boolean,
+    urlBarId: String?,
 ): List<ViewNodeTraversalData> =
     (0 until windowNodeCount)
         .map { getWindowNodeAt(it) }
@@ -325,8 +339,10 @@ private fun AssistStructure.traverse(
                 ?.traverse(
                     parentWebsite = null,
                     isIdentityAutofillEnabled = isIdentityAutofillEnabled,
+                    urlBarId = urlBarId,
                     depth = 1,
                 )
+                ?.let { if (isWebDomainTrusted) it else it.withoutWebsites() }
                 ?.updateForMissingPasswordFields()
                 ?.updateForMissingUsernameFields()
                 .also { windowNode.logWindowNodeEnd() }
@@ -442,6 +458,7 @@ private fun ViewNodeTraversalData.copyAndMapAutofillViews(
 private fun AssistStructure.ViewNode.traverse(
     parentWebsite: String?,
     isIdentityAutofillEnabled: Boolean,
+    urlBarId: String?,
     depth: Int,
 ): ViewNodeTraversalData {
     // Set up mutable lists for collecting valid AutofillViews and ignorable view ids.
@@ -450,13 +467,9 @@ private fun AssistStructure.ViewNode.traverse(
     // Tracks autofill IDs already claimed by a non-Unused view so that child nodes whose IDs
     // were redirected to by a container ancestor are not added a second time.
     val claimedAutofillIds: MutableSet<AutofillId> = mutableSetOf()
-    // OS sometimes defaults node.idPackage to "android", which is not a valid
-    // package name so it is ignored to prevent auto-filling unknown applications.
-    var storedIdPackage: String? = this.idPackage?.takeUnless { it.isBlank() || it == "android" }
-    val storedUrlBarId = storedIdPackage?.let { URL_BARS[it] }
     val storedUrlBarWebsites: MutableList<String> = this
         .website
-        ?.takeIf { _ -> storedUrlBarId != null && storedUrlBarId == this.idEntry }
+        ?.takeIf { _ -> urlBarId != null && urlBarId == this.idEntry }
         ?.let { mutableListOf(it) }
         ?: mutableListOf()
 
@@ -498,6 +511,7 @@ private fun AssistStructure.ViewNode.traverse(
             .traverse(
                 parentWebsite = website,
                 isIdentityAutofillEnabled = isIdentityAutofillEnabled,
+                urlBarId = urlBarId,
                 depth = depth + 1,
             )
             .let { viewNodeTraversalData ->
@@ -535,10 +549,6 @@ private fun AssistStructure.ViewNode.traverse(
                     .filter { it !in claimedAutofillIds }
                     .forEach(mutableIgnoreAutofillIdList::add)
 
-                // Get the first non-null idPackage.
-                if (storedIdPackage == null) {
-                    storedIdPackage = viewNodeTraversalData.idPackage
-                }
                 // Add all url bar websites. We will deal with this later if
                 // there is somehow more than one.
                 storedUrlBarWebsites.addAll(viewNodeTraversalData.urlBarWebsites)
@@ -549,7 +559,6 @@ private fun AssistStructure.ViewNode.traverse(
     // descendant's.
     return ViewNodeTraversalData(
         autofillViews = mutableAutofillViewList,
-        idPackage = storedIdPackage,
         urlBarWebsites = storedUrlBarWebsites,
         ignoreAutofillIds = mutableIgnoreAutofillIdList,
     )
@@ -559,11 +568,26 @@ private fun AssistStructure.ViewNode.traverse(
  * This updates the underlying [AutofillView.data] with the given [website] if it does not already
  * have a website associated with it.
  */
-@Suppress("CyclomaticComplexMethod", "LongMethod")
 private fun AutofillView.updateWebsiteIfNecessary(website: String?): AutofillView {
-    val site = website ?: return this
-    if (this.data.website != null) return this
-    return when (this) {
+    if (website == null || this.data.website != null) return this
+    return this.withWebsite(site = website)
+}
+
+/**
+ * Removes every website reported by the view nodes, including the URL bar websites.
+ */
+private fun ViewNodeTraversalData.withoutWebsites(): ViewNodeTraversalData =
+    copy(
+        autofillViews = autofillViews.map { it.withWebsite(site = null) },
+        urlBarWebsites = emptyList(),
+    )
+
+/**
+ * Returns a copy of this [AutofillView] with its [AutofillView.data] website set to [site].
+ */
+@Suppress("CyclomaticComplexMethod", "LongMethod")
+private fun AutofillView.withWebsite(site: String?): AutofillView =
+    when (this) {
         is AutofillView.Card.Brand -> this.copy(data = this.data.copy(website = site))
         is AutofillView.Card.CardholderName -> this.copy(data = this.data.copy(website = site))
         is AutofillView.Card.ExpirationDate -> this.copy(data = this.data.copy(website = site))
@@ -606,4 +630,3 @@ private fun AutofillView.updateWebsiteIfNecessary(website: String?): AutofillVie
         is AutofillView.Identity.Ssn -> this.copy(data = this.data.copy(website = site))
         is AutofillView.Unused -> this.copy(data = this.data.copy(website = site))
     }
-}
