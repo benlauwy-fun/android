@@ -9,7 +9,7 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class AuthRequestUpdateRequestJson(
     @SerialName("key")
-    val key: String,
+    val key: String?,
 
     @SerialName("masterPasswordHash")
     val masterPasswordHash: String?,

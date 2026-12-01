@@ -322,15 +322,20 @@ class AuthRequestManagerImpl(
         isApproved: Boolean,
     ): AuthRequestResult {
         val userId = activeUserId ?: return AuthRequestResult.Error(error = NoActiveUserException())
-        return vaultSdkSource
-            .getAuthRequestKey(
+        // Only wrap the user key for the requester when the request is approved.
+        val keyResult: Result<String?> = if (isApproved) {
+            vaultSdkSource.getAuthRequestKey(
                 publicKey = publicKey,
                 userId = userId,
             )
-            .flatMap {
+        } else {
+            Result.success(null)
+        }
+        return keyResult
+            .flatMap { key ->
                 authRequestsService.updateAuthRequest(
                     requestId = requestId,
-                    key = it,
+                    key = key,
                     deviceId = authDiskSource.uniqueAppId,
                     masterPasswordHash = null,
                     isApproved = isApproved,
