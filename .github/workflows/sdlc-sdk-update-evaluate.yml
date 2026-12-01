@@ -113,6 +113,17 @@ jobs:
 
           echo "Cached sdk-android $version at $artifact"
 
+      - name: Install subprocess isolation dependencies
+        if: steps.gate.outputs.skip == 'false'
+        # Lets CLAUDE_CODE_SUBPROCESS_ENV_SCRUB run Claude's Bash commands in a separate PID namespace,
+        # mirroring what claude-code-action installs for allowed_non_write_users.
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends bubblewrap socat
+          if [ -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+
       - name: Run Claude Code
         id: claude
         if: steps.gate.outputs.skip == 'false'
