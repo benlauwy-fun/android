@@ -1,5 +1,6 @@
 package com.x8bit.bitwarden.data.autofill.accessibility.util
 
+import android.os.BadParcelableException
 import android.os.Bundle
 import android.view.accessibility.AccessibilityNodeInfo
 import com.x8bit.bitwarden.data.autofill.accessibility.model.AccessOptions
@@ -244,7 +245,7 @@ class AccessibilityNodeInfoExtensionsTest {
     @Test
     fun `isInNestedFrame when an ancestor's extras cannot be read should return true`() {
         val unreadableNode = mockk<AccessibilityNodeInfo> {
-            every { extras } throws IllegalStateException("Unable to unparcel extras")
+            every { extras } throws BadParcelableException("Bad parcel")
             every { parent } returns null
         }
         val accessibilityNodeInfo = mockk<AccessibilityNodeInfo> {

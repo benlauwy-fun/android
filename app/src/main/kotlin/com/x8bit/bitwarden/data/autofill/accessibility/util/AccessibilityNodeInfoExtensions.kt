@@ -1,5 +1,6 @@
 package com.x8bit.bitwarden.data.autofill.accessibility.util
 
+import android.os.BadParcelableException
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.EditText
 import androidx.core.os.bundleOf
@@ -78,13 +79,16 @@ val AccessibilityNodeInfo.isInNestedFrame: Boolean
  * a frame container.
  */
 private val AccessibilityNodeInfo.isNestedFrameContainer: Boolean
-    get() = runCatching {
+    get() = try {
         val extras = this.extras
         val chromeRole = extras.getCharSequence(EXTRAS_KEY_CHROME_ROLE)?.toString()
         val geckoRole = extras.getCharSequence(EXTRAS_KEY_GECKO_ROLE)?.toString()
         chromeRole in NESTED_FRAME_CHROME_ROLES || geckoRole in NESTED_FRAME_GECKO_ROLES
+    } catch (_: BadParcelableException) {
+        true
+    } catch (@Suppress("TooGenericExceptionCaught") _: RuntimeException) {
+        true
     }
-        .getOrDefault(defaultValue = true)
 
 /**
  * Fills the [AccessibilityNodeInfo] text field with the [value] provided.
