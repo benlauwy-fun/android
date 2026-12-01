@@ -190,7 +190,11 @@ jobs:
           )
           if [ -n "$(git status --porcelain -- . "${_TRUSTED_CONFIG_PATHSPEC[@]}")" ]; then
             echo "::error::Claude left uncommitted changes; nothing was exported."
+            # File names are agent-controlled; keep the runner from parsing them as workflow commands.
+            _STOP_TOKEN=$(openssl rand -hex 16)
+            echo "::stop-commands::$_STOP_TOKEN"
             git status --porcelain -- . "${_TRUSTED_CONFIG_PATHSPEC[@]}"
+            echo "::$_STOP_TOKEN::"
             exit 1
           fi
 
@@ -239,8 +243,17 @@ jobs:
         run: |
           # The commits come from an agent that read untrusted text, so accept only linear commits
           # on the PR head that change regular Kotlin source files, nothing in build or CI config.
+          # Commit subjects and file names are agent-controlled; print them with workflow commands disabled.
+          _print_untrusted() {
+            local token
+            token=$(openssl rand -hex 16)
+            echo "::stop-commands::$token"
+            "$@"
+            echo "::$token::"
+          }
+
           _BUNDLE="$RUNNER_TEMP/sdk-fix/sdk-fix.bundle"
-          git bundle verify "$_BUNDLE"
+          git bundle verify --quiet "$_BUNDLE"
           git fetch --no-tags "$_BUNDLE" HEAD:refs/sdk-fix/head
 
           if ! git merge-base --is-ancestor "$_HEAD_SHA" refs/sdk-fix/head; then
@@ -261,11 +274,11 @@ jobs:
             }')
           if [ -n "$_REJECTED" ]; then
             echo "::error::The fix changes files outside Kotlin sources; nothing was pushed."
-            echo "$_REJECTED"
+            _print_untrusted echo "$_REJECTED"
             exit 1
           fi
 
-          git log --oneline --stat "$_HEAD_SHA..refs/sdk-fix/head"
+          _print_untrusted git log --oneline --stat "$_HEAD_SHA..refs/sdk-fix/head"
 
       - name: Log in to Azure
         uses: bitwarden/gh-actions/azure-login@main
