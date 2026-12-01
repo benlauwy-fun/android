@@ -9,6 +9,7 @@ import androidx.autofill.HintConstants
 import com.bitwarden.ui.platform.base.util.orNullIfBlank
 import com.x8bit.bitwarden.data.autofill.model.AutofillHint
 import com.x8bit.bitwarden.data.autofill.model.AutofillView
+import com.x8bit.bitwarden.data.platform.util.isAndroidApp
 
 /**
  * The default web URI scheme.
@@ -674,3 +675,5 @@ val AssistStructure.ViewNode.website: String?
                 scheme = webScheme,
             )
         }
+        // A view cannot claim to be an Android app; app identity comes from the package name.
+        ?.takeUnless { it.isAndroidApp() }
