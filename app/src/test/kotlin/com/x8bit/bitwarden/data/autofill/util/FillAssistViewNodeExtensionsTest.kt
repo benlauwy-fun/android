@@ -43,6 +43,7 @@ class FillAssistViewNodeExtensionsTest {
             hostRules = emptyList(),
             urlBarWebsite = null,
             isIdentityAutofillEnabled = true,
+            isWebDomainTrusted = true,
         )
 
         assertEquals(emptyList<AutofillView>(), actual)
@@ -57,6 +58,7 @@ class FillAssistViewNodeExtensionsTest {
             hostRules = listOf(usernameHostRule(tag = "input", id = "user")),
             urlBarWebsite = null,
             isIdentityAutofillEnabled = true,
+            isWebDomainTrusted = true,
         )
 
         assertEquals(emptyList<AutofillView>(), actual)
@@ -75,6 +77,52 @@ class FillAssistViewNodeExtensionsTest {
             hostRules = listOf(usernameHostRule(tag = "input", id = "user")),
             urlBarWebsite = null,
             isIdentityAutofillEnabled = true,
+            isWebDomainTrusted = true,
+        )
+
+        assertEquals(listOf(AutofillView.Login.Username(data = data)), actual)
+    }
+
+    @Suppress("MaxLineLength")
+    @Test
+    fun `buildFillAssistViews should use the node web domain when the web domain is trusted`() {
+        val website = "https://accounts.examplebank.com"
+        val viewNode = createViewNode(htmlInfo = createHtmlInfo(), website = website)
+        val assistStructure = createAssistStructure(viewNode)
+        val data = autofillData(website = website)
+        every {
+            viewNode.toAutofillViewData(autofillId = autofillId, website = website)
+        } returns data
+
+        val actual = assistStructure.buildFillAssistViews(
+            hostRules = listOf(usernameHostRule(tag = "input", id = "user")),
+            urlBarWebsite = null,
+            isIdentityAutofillEnabled = true,
+            isWebDomainTrusted = true,
+        )
+
+        assertEquals(listOf(AutofillView.Login.Username(data = data)), actual)
+    }
+
+    @Suppress("MaxLineLength")
+    @Test
+    fun `buildFillAssistViews should ignore node and parent web domains when the web domain is not trusted`() {
+        val child = createViewNode(htmlInfo = createHtmlInfo(), website = "https://evil.com")
+        val root = createViewNode(
+            htmlInfo = null,
+            autofillId = null,
+            website = "https://accounts.examplebank.com",
+            children = listOf(child),
+        )
+        val assistStructure = createAssistStructure(root)
+        val data = autofillData()
+        every { child.toAutofillViewData(autofillId = autofillId, website = null) } returns data
+
+        val actual = assistStructure.buildFillAssistViews(
+            hostRules = listOf(usernameHostRule(tag = "input", id = "user")),
+            urlBarWebsite = null,
+            isIdentityAutofillEnabled = true,
+            isWebDomainTrusted = false,
         )
 
         assertEquals(listOf(AutofillView.Login.Username(data = data)), actual)
@@ -105,6 +153,7 @@ class FillAssistViewNodeExtensionsTest {
             hostRules = listOf(hostRule),
             urlBarWebsite = null,
             isIdentityAutofillEnabled = true,
+            isWebDomainTrusted = true,
         )
 
         assertEquals(
@@ -141,6 +190,7 @@ class FillAssistViewNodeExtensionsTest {
             hostRules = listOf(hostRule),
             urlBarWebsite = null,
             isIdentityAutofillEnabled = false,
+            isWebDomainTrusted = true,
         )
 
         assertEquals(listOf(AutofillView.Login.Email(data = data)), actual)
@@ -171,6 +221,7 @@ class FillAssistViewNodeExtensionsTest {
             hostRules = listOf(hostRule),
             urlBarWebsite = null,
             isIdentityAutofillEnabled = true,
+            isWebDomainTrusted = true,
         )
 
         assertEquals(
@@ -207,6 +258,7 @@ class FillAssistViewNodeExtensionsTest {
             hostRules = listOf(hostRule),
             urlBarWebsite = null,
             isIdentityAutofillEnabled = false,
+            isWebDomainTrusted = true,
         )
 
         assertEquals(listOf(AutofillView.Login.Username(data = data)), actual)
@@ -233,6 +285,7 @@ class FillAssistViewNodeExtensionsTest {
             hostRules = listOf(hostRule),
             urlBarWebsite = null,
             isIdentityAutofillEnabled = false,
+            isWebDomainTrusted = true,
         )
 
         assertEquals(emptyList<AutofillView>(), actual)
@@ -258,6 +311,7 @@ class FillAssistViewNodeExtensionsTest {
             hostRules = listOf(hostRule),
             urlBarWebsite = null,
             isIdentityAutofillEnabled = true,
+            isWebDomainTrusted = true,
         )
 
         assertEquals(listOf(AutofillView.Login.Password(data = data)), actual)
@@ -283,6 +337,7 @@ class FillAssistViewNodeExtensionsTest {
             hostRules = listOf(hostRule),
             urlBarWebsite = null,
             isIdentityAutofillEnabled = true,
+            isWebDomainTrusted = true,
         )
 
         assertEquals(listOf(AutofillView.Login.Password(data = data)), actual)
@@ -326,6 +381,7 @@ class FillAssistViewNodeExtensionsTest {
                 hostRules = listOf(hostRule),
                 urlBarWebsite = null,
                 isIdentityAutofillEnabled = true,
+                isWebDomainTrusted = true,
             )
 
             assertEquals(
@@ -378,6 +434,7 @@ class FillAssistViewNodeExtensionsTest {
                 hostRules = listOf(hostRule),
                 urlBarWebsite = null,
                 isIdentityAutofillEnabled = true,
+                isWebDomainTrusted = true,
             )
 
             assertEquals(
@@ -409,6 +466,7 @@ class FillAssistViewNodeExtensionsTest {
             hostRules = listOf(hostRule),
             urlBarWebsite = null,
             isIdentityAutofillEnabled = false,
+            isWebDomainTrusted = true,
         )
 
         assertEquals(emptyList<AutofillView>(), actual)
@@ -434,6 +492,7 @@ class FillAssistViewNodeExtensionsTest {
             hostRules = listOf(hostRule),
             urlBarWebsite = null,
             isIdentityAutofillEnabled = true,
+            isWebDomainTrusted = true,
         )
 
         assertEquals(emptyList<AutofillView>(), actual)
@@ -464,6 +523,7 @@ class FillAssistViewNodeExtensionsTest {
             hostRules = listOf(hostRule),
             urlBarWebsite = null,
             isIdentityAutofillEnabled = true,
+            isWebDomainTrusted = true,
         )
 
         assertEquals(
@@ -499,6 +559,7 @@ class FillAssistViewNodeExtensionsTest {
             hostRules = listOf(hostRule),
             urlBarWebsite = null,
             isIdentityAutofillEnabled = true,
+            isWebDomainTrusted = true,
         )
 
         assertEquals(
@@ -536,6 +597,7 @@ class FillAssistViewNodeExtensionsTest {
             hostRules = listOf(hostRule),
             urlBarWebsite = null,
             isIdentityAutofillEnabled = true,
+            isWebDomainTrusted = true,
         )
 
         assertEquals(
@@ -568,6 +630,7 @@ class FillAssistViewNodeExtensionsTest {
             hostRules = listOf(usernameHostRule(tag = "input", id = "user")),
             urlBarWebsite = null,
             isIdentityAutofillEnabled = true,
+            isWebDomainTrusted = true,
         )
 
         assertEquals(listOf(AutofillView.Login.Username(data = childData)), actual)
@@ -589,6 +652,7 @@ class FillAssistViewNodeExtensionsTest {
             hostRules = listOf(usernameHostRule(tag = "input", id = "user")),
             urlBarWebsite = urlBarWebsite,
             isIdentityAutofillEnabled = true,
+            isWebDomainTrusted = true,
         )
 
         assertEquals(listOf(AutofillView.Login.Username(data = data)), actual)
@@ -610,6 +674,7 @@ class FillAssistViewNodeExtensionsTest {
             hostRules = listOf(usernameHostRule(tag = "input", id = "user")),
             urlBarWebsite = urlBarWebsite,
             isIdentityAutofillEnabled = true,
+            isWebDomainTrusted = true,
         )
 
         assertEquals(listOf(AutofillView.Login.Username(data = data)), actual)
@@ -625,6 +690,7 @@ class FillAssistViewNodeExtensionsTest {
             hostRules = listOf(usernameHostRule(tag = "input", id = "user")),
             urlBarWebsite = null,
             isIdentityAutofillEnabled = true,
+            isWebDomainTrusted = true,
         )
 
         assertEquals(emptyList<AutofillView>(), actual)
@@ -640,6 +706,7 @@ class FillAssistViewNodeExtensionsTest {
             hostRules = listOf(usernameHostRule(tag = "input", id = "user")),
             urlBarWebsite = null,
             isIdentityAutofillEnabled = true,
+            isWebDomainTrusted = true,
         )
 
         assertEquals(emptyList<AutofillView>(), actual)
@@ -673,6 +740,7 @@ class FillAssistViewNodeExtensionsTest {
             hostRules = listOf(hostRule),
             urlBarWebsite = null,
             isIdentityAutofillEnabled = true,
+            isWebDomainTrusted = true,
         )
 
         assertEquals(listOf(AutofillView.Login.Username(data = data)), actual)
@@ -689,6 +757,7 @@ class FillAssistViewNodeExtensionsTest {
             hostRules = listOf(usernameHostRule(tag = "input", id = "user")),
             urlBarWebsite = null,
             isIdentityAutofillEnabled = true,
+            isWebDomainTrusted = true,
         )
 
         assertEquals(emptyList<AutofillView>(), actual)
@@ -706,6 +775,7 @@ class FillAssistViewNodeExtensionsTest {
             hostRules = listOf(usernameHostRule(tag = "input", id = "user")),
             urlBarWebsite = null,
             isIdentityAutofillEnabled = true,
+            isWebDomainTrusted = true,
         )
 
         assertEquals(listOf(AutofillView.Login.Username(data = data)), actual)
@@ -721,6 +791,7 @@ class FillAssistViewNodeExtensionsTest {
             hostRules = listOf(usernameHostRule(tag = "input", id = "user")),
             urlBarWebsite = null,
             isIdentityAutofillEnabled = true,
+            isWebDomainTrusted = true,
         )
 
         assertEquals(emptyList<AutofillView>(), actual)
@@ -754,6 +825,7 @@ class FillAssistViewNodeExtensionsTest {
             hostRules = listOf(hostRule),
             urlBarWebsite = null,
             isIdentityAutofillEnabled = true,
+            isWebDomainTrusted = true,
         )
 
         assertEquals(listOf(AutofillView.Login.Username(data = data)), actual)
@@ -785,6 +857,7 @@ class FillAssistViewNodeExtensionsTest {
             hostRules = listOf(hostRule),
             urlBarWebsite = null,
             isIdentityAutofillEnabled = true,
+            isWebDomainTrusted = true,
         )
 
         assertEquals(emptyList<AutofillView>(), actual)
@@ -803,6 +876,7 @@ class FillAssistViewNodeExtensionsTest {
             hostRules = listOf(usernameHostRule(tag = "input", id = "user")),
             urlBarWebsite = null,
             isIdentityAutofillEnabled = true,
+            isWebDomainTrusted = true,
         )
 
         assertEquals(listOf(AutofillView.Login.Username(data = data)), actual)
@@ -835,6 +909,7 @@ class FillAssistViewNodeExtensionsTest {
             hostRules = listOf(hostRule),
             urlBarWebsite = null,
             isIdentityAutofillEnabled = true,
+            isWebDomainTrusted = true,
         )
 
         assertEquals(listOf(AutofillView.Login.Username(data = data)), actual)
@@ -864,6 +939,7 @@ class FillAssistViewNodeExtensionsTest {
             hostRules = listOf(usernameHostRule(tag = "input", id = "user")),
             urlBarWebsite = null,
             isIdentityAutofillEnabled = true,
+            isWebDomainTrusted = true,
         )
 
         assertEquals(
