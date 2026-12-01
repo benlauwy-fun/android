@@ -2590,9 +2590,16 @@ class VaultItemListingViewModel @AssistedInject constructor(
             val request = action.data
             getCipherViewForCredentialOrNull(request.cipherId)
                 ?.let { cipherView ->
-                    handlePasswordCredentialResult(
-                        selectedCipher = cipherView,
-                    )
+                    if (bitwardenCredentialManager.isUserVerified) {
+                        handlePasswordCredentialResult(
+                            selectedCipher = cipherView,
+                        )
+                    } else {
+                        sendUserVerificationEvent(
+                            isRequired = true,
+                            selectedCipher = cipherView,
+                        )
+                    }
                 }
         }
     }
