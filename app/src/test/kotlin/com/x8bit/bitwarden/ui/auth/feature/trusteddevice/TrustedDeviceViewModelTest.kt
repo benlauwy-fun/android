@@ -11,6 +11,7 @@ import com.x8bit.bitwarden.data.auth.repository.AuthRepository
 import com.x8bit.bitwarden.data.auth.repository.model.AuthState
 import com.x8bit.bitwarden.data.auth.repository.model.LogoutReason
 import com.x8bit.bitwarden.data.auth.repository.model.NewSsoUserResult
+import com.x8bit.bitwarden.data.auth.repository.model.OrganizationTrustDetailsResult
 import com.x8bit.bitwarden.data.auth.repository.model.UserState
 import com.x8bit.bitwarden.data.platform.manager.model.FirstTimeState
 import com.x8bit.bitwarden.data.platform.repository.EnvironmentRepository
@@ -33,6 +34,10 @@ class TrustedDeviceViewModelTest : BaseViewModelTest() {
     private val mutableUserStateFlow = MutableStateFlow<UserState?>(DEFAULT_USER_STATE)
     private val authRepository: AuthRepository = mockk {
         every { authStateFlow } returns mutableAuthStateFlow
+        every { rememberedOrgIdentifier } returns ORGANIZATION_IDENTIFIER
+        coEvery {
+            getOrganizationTrustDetails(organizationIdentifier = ORGANIZATION_IDENTIFIER)
+        } returns TRUSTED_ORGANIZATION_DETAILS
         every { userStateFlow } returns mutableUserStateFlow
         every { shouldTrustDevice = any() } just runs
         every { logout(reason = any()) } just runs
@@ -184,6 +189,118 @@ class TrustedDeviceViewModelTest : BaseViewModelTest() {
         }
 
     @Test
+    fun `on ContinueClick with untrusted organization key should display the trust dialog`() =
+        runTest {
+            every { authRepository.shouldTrustDevice = true } just runs
+            coEvery {
+                authRepository.getOrganizationTrustDetails(ORGANIZATION_IDENTIFIER)
+            } returns TRUSTED_ORGANIZATION_DETAILS.copy(isTrusted = false)
+            val viewModel = createViewModel()
+
+            viewModel.trySendAction(TrustedDeviceAction.ContinueClick)
+
+            assertEquals(
+                DEFAULT_STATE.copy(
+                    dialogState = TrustedDeviceState.DialogState.TrustOrganization(
+                        organizationId = ORGANIZATION_ID,
+                        organizationName = ORGANIZATION_IDENTIFIER,
+                        publicKey = ORGANIZATION_PUBLIC_KEY,
+                        fingerprint = ORGANIZATION_FINGERPRINT,
+                    ),
+                ),
+                viewModel.stateFlow.value,
+            )
+            coVerify(exactly = 0) {
+                authRepository.createNewSsoUser()
+            }
+        }
+
+    @Test
+    fun `on ContinueClick with changed organization key should display the error dialog`() =
+        runTest {
+            every { authRepository.shouldTrustDevice = true } just runs
+            coEvery {
+                authRepository.getOrganizationTrustDetails(ORGANIZATION_IDENTIFIER)
+            } returns OrganizationTrustDetailsResult.KeyMismatch(
+                isResetPasswordEnabled = true,
+            )
+            val viewModel = createViewModel()
+
+            viewModel.trySendAction(TrustedDeviceAction.ContinueClick)
+
+            assertEquals(
+                DEFAULT_STATE.copy(
+                    dialogState = TrustedDeviceState.DialogState.Error(
+                        title = BitwardenString.an_error_has_occurred.asText(),
+                        message = BitwardenString
+                            .this_organizations_key_has_changed_since_you_confirmed_it
+                            .asText(),
+                        error = null,
+                    ),
+                ),
+                viewModel.stateFlow.value,
+            )
+            coVerify(exactly = 0) {
+                authRepository.createNewSsoUser()
+            }
+        }
+
+    @Test
+    fun `on DismissDialog from the trust dialog should not pin the key or create the user`() =
+        runTest {
+            every { authRepository.shouldTrustDevice = true } just runs
+            coEvery {
+                authRepository.getOrganizationTrustDetails(ORGANIZATION_IDENTIFIER)
+            } returns TRUSTED_ORGANIZATION_DETAILS.copy(isTrusted = false)
+            val viewModel = createViewModel()
+            viewModel.trySendAction(TrustedDeviceAction.ContinueClick)
+
+            viewModel.trySendAction(TrustedDeviceAction.DismissDialog)
+
+            assertEquals(DEFAULT_STATE, viewModel.stateFlow.value)
+            verify(exactly = 0) {
+                authRepository.trustOrganizationPublicKey(
+                    organizationIdentifier = any(),
+                    organizationId = any(),
+                    publicKey = any(),
+                )
+            }
+            coVerify(exactly = 0) {
+                authRepository.createNewSsoUser()
+            }
+        }
+
+    @Test
+    fun `on TrustOrganizationClick should pin the key and create the new user`() = runTest {
+        every {
+            authRepository.trustOrganizationPublicKey(
+                organizationIdentifier = ORGANIZATION_IDENTIFIER,
+                organizationId = ORGANIZATION_ID,
+                publicKey = ORGANIZATION_PUBLIC_KEY,
+            )
+        } just runs
+        coEvery { authRepository.createNewSsoUser() } returns NewSsoUserResult.Success
+        val viewModel = createViewModel()
+
+        viewModel.trySendAction(
+            TrustedDeviceAction.TrustOrganizationClick(
+                organizationId = ORGANIZATION_ID,
+                publicKey = ORGANIZATION_PUBLIC_KEY,
+            ),
+        )
+
+        assertEquals(DEFAULT_STATE, viewModel.stateFlow.value)
+        coVerify(exactly = 1) {
+            authRepository.trustOrganizationPublicKey(
+                organizationIdentifier = ORGANIZATION_IDENTIFIER,
+                organizationId = ORGANIZATION_ID,
+                publicKey = ORGANIZATION_PUBLIC_KEY,
+            )
+            authRepository.createNewSsoUser()
+        }
+    }
+
+    @Test
     fun `on ApproveWithAdminClick emits NavigateToApproveWithAdmin`() = runTest {
         every { authRepository.shouldTrustDevice = true } just runs
         val viewModel = createViewModel()
@@ -301,4 +418,16 @@ private val DEFAULT_ACCOUNT = UserState.Account(
 private val DEFAULT_USER_STATE = UserState(
     activeUserId = USER_ID,
     accounts = listOf(DEFAULT_ACCOUNT),
+)
+
+private const val ORGANIZATION_IDENTIFIER: String = "orgIdentifier"
+private const val ORGANIZATION_ID: String = "orgId"
+private const val ORGANIZATION_PUBLIC_KEY: String = "orgPublicKey"
+private const val ORGANIZATION_FINGERPRINT: String = "fingerprint-phrase"
+private val TRUSTED_ORGANIZATION_DETAILS = OrganizationTrustDetailsResult.Success(
+    organizationId = ORGANIZATION_ID,
+    publicKey = ORGANIZATION_PUBLIC_KEY,
+    fingerprint = ORGANIZATION_FINGERPRINT,
+    isResetPasswordEnabled = true,
+    isTrusted = true,
 )

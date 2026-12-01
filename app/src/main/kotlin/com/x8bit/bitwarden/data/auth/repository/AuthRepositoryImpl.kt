@@ -79,6 +79,7 @@ import com.x8bit.bitwarden.data.auth.repository.model.KnownDeviceResult
 import com.x8bit.bitwarden.data.auth.repository.model.LoginResult
 import com.x8bit.bitwarden.data.auth.repository.model.LogoutReason
 import com.x8bit.bitwarden.data.auth.repository.model.NewSsoUserResult
+import com.x8bit.bitwarden.data.auth.repository.model.OrganizationTrustDetailsResult
 import com.x8bit.bitwarden.data.auth.repository.model.PasswordHintResult
 import com.x8bit.bitwarden.data.auth.repository.model.PasswordStrengthResult
 import com.x8bit.bitwarden.data.auth.repository.model.PrevalidateSsoResult
@@ -113,6 +114,7 @@ import com.x8bit.bitwarden.data.auth.util.YubiKeyResult
 import com.x8bit.bitwarden.data.auth.util.toSdkParams
 import com.x8bit.bitwarden.data.platform.datasource.disk.SettingsDiskSource
 import com.x8bit.bitwarden.data.platform.error.NoActiveUserException
+import com.x8bit.bitwarden.data.platform.error.UntrustedOrganizationKeyException
 import com.x8bit.bitwarden.data.platform.manager.BiometricsEncryptionManager
 import com.x8bit.bitwarden.data.platform.manager.FeatureFlagManager
 import com.x8bit.bitwarden.data.platform.manager.LogsManager
@@ -137,6 +139,7 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
 import timber.log.Timber
+import java.security.MessageDigest
 import java.time.Clock
 import javax.inject.Singleton
 
@@ -373,6 +376,74 @@ internal class AuthRepositoryImpl(
             },
         )
 
+    override suspend fun getOrganizationTrustDetails(
+        organizationIdentifier: String,
+    ): OrganizationTrustDetailsResult {
+        val userId = activeUserId
+            ?: return OrganizationTrustDetailsResult.Error(error = NoActiveUserException())
+        return organizationService
+            .getOrganizationAutoEnrollStatus(organizationIdentifier = organizationIdentifier)
+            .flatMap { enrollStatus ->
+                organizationService
+                    .getOrganizationKeys(organizationId = enrollStatus.organizationId)
+                    .flatMap { orgKeys ->
+                        authSdkSource
+                            .getOrganizationFingerprint(
+                                organizationId = enrollStatus.organizationId,
+                                publicKey = orgKeys.publicKey,
+                            )
+                            .map { fingerprint -> Triple(enrollStatus, orgKeys, fingerprint) }
+                    }
+            }
+            .fold(
+                onFailure = { OrganizationTrustDetailsResult.Error(error = it) },
+                onSuccess = { (enrollStatus, orgKeys, fingerprint) ->
+                    val pinnedFingerprint = authDiskSource.getOrganizationPublicKeyFingerprint(
+                        userId = userId,
+                        organizationIdentifier = organizationIdentifier,
+                    )
+                    val keyFingerprint = toOrganizationPublicKeyFingerprint(
+                        organizationId = enrollStatus.organizationId,
+                        publicKey = orgKeys.publicKey,
+                    )
+                    if (pinnedFingerprint != null && pinnedFingerprint != keyFingerprint) {
+                        OrganizationTrustDetailsResult.KeyMismatch(
+                            isResetPasswordEnabled = enrollStatus.isResetPasswordEnabled,
+                        )
+                    } else {
+                        OrganizationTrustDetailsResult.Success(
+                            organizationId = enrollStatus.organizationId,
+                            publicKey = orgKeys.publicKey,
+                            fingerprint = fingerprint,
+                            isResetPasswordEnabled = enrollStatus.isResetPasswordEnabled,
+                            isTrusted = pinnedFingerprint != null,
+                        )
+                    }
+                },
+            )
+    }
+
+    override fun trustOrganizationPublicKey(
+        organizationIdentifier: String,
+        organizationId: String,
+        publicKey: String,
+    ) {
+        val userId = activeUserId ?: return
+        val pinnedFingerprint = authDiskSource.getOrganizationPublicKeyFingerprint(
+            userId = userId,
+            organizationIdentifier = organizationIdentifier,
+        )
+        if (pinnedFingerprint != null) return
+        authDiskSource.storeOrganizationPublicKeyFingerprint(
+            userId = userId,
+            organizationIdentifier = organizationIdentifier,
+            fingerprint = toOrganizationPublicKeyFingerprint(
+                organizationId = organizationId,
+                publicKey = publicKey,
+            ),
+        )
+    }
+
     override suspend fun createNewSsoUser(): NewSsoUserResult {
         val account = authDiskSource.userState?.activeAccount
             ?: return NewSsoUserResult.Failure(error = NoActiveUserException())
@@ -384,6 +455,15 @@ internal class AuthRepositoryImpl(
                 .flatMap { orgAutoEnrollStatus ->
                     organizationService
                         .getOrganizationKeys(organizationId = orgAutoEnrollStatus.organizationId)
+                        .flatMap { organizationKeys ->
+                            checkOrganizationPublicKeyTrusted(
+                                userId = account.profile.userId,
+                                organizationIdentifier = orgIdentifier,
+                                organizationId = orgAutoEnrollStatus.organizationId,
+                                publicKey = organizationKeys.publicKey,
+                            )
+                                .map { organizationKeys }
+                        }
                         .flatMap { organizationKeys ->
                             if (featureFlagManager.getFeatureFlag(FlagKey.V2EncryptionTde)) {
                                 registerUserForTdeV2(
@@ -1150,6 +1230,19 @@ internal class AuthRepositoryImpl(
                     .map { orgKeys -> enrollStatus to orgKeys }
             }
             .flatMap { (enrollStatus, orgKeys) ->
+                if (enrollStatus.isResetPasswordEnabled) {
+                    checkOrganizationPublicKeyTrusted(
+                        userId = userId,
+                        organizationIdentifier = organizationIdentifier,
+                        organizationId = enrollStatus.organizationId,
+                        publicKey = orgKeys.publicKey,
+                    )
+                        .map { enrollStatus to orgKeys }
+                } else {
+                    (enrollStatus to orgKeys).asSuccess()
+                }
+            }
+            .flatMap { (enrollStatus, orgKeys) ->
                 authSdkSource.postKeysForJitPasswordRegistration(
                     userId = userId,
                     organizationId = enrollStatus.organizationId,
@@ -1522,6 +1615,15 @@ internal class AuthRepositoryImpl(
                     organizationService
                         .getOrganizationKeys(statusResponse.organizationId)
                         .flatMap { keys ->
+                            checkOrganizationPublicKeyTrusted(
+                                userId = userId,
+                                organizationIdentifier = organizationIdentifier,
+                                organizationId = statusResponse.organizationId,
+                                publicKey = keys.publicKey,
+                            )
+                                .map { keys }
+                        }
+                        .flatMap { keys ->
                             vaultSdkSource.getResetPasswordKey(
                                 orgPublicKey = keys.publicKey,
                                 userId = userId,
@@ -1539,6 +1641,31 @@ internal class AuthRepositoryImpl(
                     Unit.asSuccess()
                 }
             }
+
+    /**
+     * Succeeds only if the user with the given [userId] confirmed this exact [organizationId]
+     * and [publicKey] for the SSO [organizationIdentifier].
+     */
+    private fun checkOrganizationPublicKeyTrusted(
+        userId: String,
+        organizationIdentifier: String,
+        organizationId: String,
+        publicKey: String,
+    ): Result<Unit> {
+        val pinnedFingerprint = authDiskSource.getOrganizationPublicKeyFingerprint(
+            userId = userId,
+            organizationIdentifier = organizationIdentifier,
+        )
+        val keyFingerprint = toOrganizationPublicKeyFingerprint(
+            organizationId = organizationId,
+            publicKey = publicKey,
+        )
+        return if (pinnedFingerprint == keyFingerprint) {
+            Unit.asSuccess()
+        } else {
+            UntrustedOrganizationKeyException().asFailure()
+        }
+    }
 
     /**
      * Get the remembered two-factor token associated with the user's email, if applicable.
@@ -2079,3 +2206,13 @@ internal class AuthRepositoryImpl(
 private fun GetTokenResponseJson.Success.privateKeyOrNull(): String? =
     this.accountKeys?.publicKeyEncryptionKeyPair?.wrappedPrivateKey
         ?: this.privateKey
+
+/**
+ * The hex-encoded SHA-256 digest of the [organizationId] and its [publicKey], used to pin the
+ * organization key the user confirmed.
+ */
+private fun toOrganizationPublicKeyFingerprint(organizationId: String, publicKey: String): String =
+    MessageDigest
+        .getInstance("SHA-256")
+        .digest("$organizationId:$publicKey".toByteArray(Charsets.UTF_8))
+        .joinToString(separator = "") { "%02x".format(it) }

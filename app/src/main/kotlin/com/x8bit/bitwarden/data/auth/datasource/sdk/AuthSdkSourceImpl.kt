@@ -160,6 +160,20 @@ class AuthSdkSourceImpl(
         }
     }
 
+    override suspend fun getOrganizationFingerprint(
+        organizationId: String,
+        publicKey: String,
+    ): Result<String> = runCatchingWithLogs {
+        useClient {
+            platform().fingerprint(
+                req = FingerprintRequest(
+                    fingerprintMaterial = organizationId,
+                    publicKey = publicKey,
+                ),
+            )
+        }
+    }
+
     override suspend fun hashPassword(
         salt: String,
         password: String,

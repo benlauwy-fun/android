@@ -34,6 +34,7 @@ import com.bitwarden.ui.platform.components.button.BitwardenFilledButton
 import com.bitwarden.ui.platform.components.button.BitwardenOutlinedButton
 import com.bitwarden.ui.platform.components.dialog.BitwardenBasicDialog
 import com.bitwarden.ui.platform.components.dialog.BitwardenLoadingDialog
+import com.bitwarden.ui.platform.components.dialog.BitwardenTwoButtonDialog
 import com.bitwarden.ui.platform.components.model.CardStyle
 import com.bitwarden.ui.platform.components.scaffold.BitwardenScaffold
 import com.bitwarden.ui.platform.components.text.BitwardenClickableText
@@ -223,6 +224,25 @@ private fun TrustedDeviceDialogs(
             text = dialogState.message(),
         )
 
+        is TrustedDeviceState.DialogState.TrustOrganization -> BitwardenTwoButtonDialog(
+            title = stringResource(id = BitwardenString.trust_organization),
+            message = stringResource(
+                id = BitwardenString.this_organization_will_enroll_you_in_account_recovery_x_y,
+                dialogState.organizationName,
+                dialogState.fingerprint,
+            ),
+            confirmButtonText = stringResource(id = BitwardenString.trust_organization),
+            dismissButtonText = stringResource(id = BitwardenString.cancel),
+            onConfirmClick = {
+                handlers.onTrustOrganizationClick(
+                    dialogState.organizationId,
+                    dialogState.publicKey,
+                )
+            },
+            onDismissClick = handlers.onDismissDialog,
+            onDismissRequest = handlers.onDismissDialog,
+        )
+
         null -> Unit
     }
 }
@@ -247,6 +267,7 @@ private fun TrustedDeviceScaffold_preview() {
                 onDismissDialog = {},
                 onRememberToggle = {},
                 onContinueClick = {},
+                onTrustOrganizationClick = { _, _ -> },
                 onApproveWithAdminClick = {},
                 onApproveWithDeviceClick = {},
                 onApproveWithPasswordClick = {},

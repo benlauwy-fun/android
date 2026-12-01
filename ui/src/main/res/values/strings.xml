@@ -1439,4 +1439,7 @@ Do you want to switch to this account?</string>
     <string name="turn_off">Turn off</string>
     <string name="turn_off_biometric_question">Turn off biometrics?</string>
     <string name="unlocking_will_require_your_master_password">Unlocking will require your master password. You can turn biometrics back on in Settings.</string>
+    <string name="trust_organization">Trust organization</string>
+    <string name="this_organization_will_enroll_you_in_account_recovery_x_y">This organization has an Enterprise policy that will enroll you in account recovery. Enrollment will allow organization administrators to change your password. Only proceed if you recognize this organization and the fingerprint phrase displayed below matches the organization’s fingerprint.\n\nOrganization: %1$s\n\nFingerprint phrase: %2$s</string>
+    <string name="this_organizations_key_has_changed_since_you_confirmed_it">This organization’s key has changed since you confirmed it. For your security, account recovery enrollment has been stopped. Contact your organization administrator.</string>
 </resources>
