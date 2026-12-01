@@ -27,7 +27,6 @@ import com.bitwarden.network.model.IdentityTokenAuthModel
 import com.bitwarden.network.model.KeysJson
 import com.bitwarden.network.model.OrganizationAutoEnrollStatusResponseJson
 import com.bitwarden.network.model.OrganizationKeysResponseJson
-import com.bitwarden.network.model.OrganizationType
 import com.bitwarden.network.model.PasswordHintResponseJson
 import com.bitwarden.network.model.PrevalidateSsoResponseJson
 import com.bitwarden.network.model.RefreshTokenResponseJson
@@ -933,7 +932,11 @@ internal class AuthRepositoryImpl(
         )
     }
 
-    override suspend fun removePassword(masterPassword: String): RemovePasswordResult {
+    override suspend fun removePassword(
+        masterPassword: String,
+        organizationId: String,
+        keyConnectorUrl: String,
+    ): RemovePasswordResult {
         val profile = authDiskSource
             .userState
             ?.activeAccount
@@ -946,13 +949,10 @@ internal class AuthRepositoryImpl(
             ?: return RemovePasswordResult.Error(
                 error = MissingPropertyException("Master Password Unlock"),
             )
-        val keyConnectorUrl = organizations
-            .find {
-                it.isKeyConnectorEnabled &&
-                    it.role != OrganizationType.OWNER &&
-                    it.role != OrganizationType.ADMIN
-            }
+        organizations
+            .find { it.id == organizationId && it.requiresKeyConnectorMigration }
             ?.keyConnectorUrl
+            ?.takeIf { it == keyConnectorUrl }
             ?: return RemovePasswordResult.Error(
                 error = MissingPropertyException("Key Connector URL"),
             )

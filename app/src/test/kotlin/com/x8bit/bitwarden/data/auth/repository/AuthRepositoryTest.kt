@@ -5314,7 +5314,11 @@ class AuthRepositoryTest {
     fun `removePassword with no active account should return error`() = runTest {
         fakeAuthDiskSource.userState = null
 
-        val result = repository.removePassword(masterPassword = PASSWORD)
+        val result = repository.removePassword(
+            masterPassword = PASSWORD,
+            organizationId = "mockId-1",
+            keyConnectorUrl = "www.example.com",
+        )
 
         assertEquals(RemovePasswordResult.Error(error = NoActiveUserException()), result)
     }
@@ -5329,7 +5333,11 @@ class AuthRepositoryTest {
             ),
         )
 
-        val result = repository.removePassword(masterPassword = PASSWORD)
+        val result = repository.removePassword(
+            masterPassword = PASSWORD,
+            organizationId = "mockId-1",
+            keyConnectorUrl = "www.example.com",
+        )
 
         assertEquals(
             RemovePasswordResult.Error(error = MissingPropertyException("Master Password Unlock")),
@@ -5350,13 +5358,93 @@ class AuthRepositoryTest {
         )
         every { organizationManager.organizations } returns organizations
 
-        val result = repository.removePassword(masterPassword = PASSWORD)
+        val result = repository.removePassword(
+            masterPassword = PASSWORD,
+            organizationId = "mockId-1",
+            keyConnectorUrl = "www.example.com",
+        )
 
         assertEquals(
             RemovePasswordResult.Error(error = MissingPropertyException("Key Connector URL")),
             result,
         )
     }
+
+    @Test
+    fun `removePassword with a changed keyConnectorUrl should return error`() = runTest {
+        fakeAuthDiskSource.userState = SINGLE_USER_STATE_1
+        every { organizationManager.organizations } returns listOf(
+            createMockOrganization(
+                number = 1,
+                shouldUseKeyConnector = true,
+                role = OrganizationType.USER,
+                keyConnectorUrl = "www.attacker.com",
+            ),
+        )
+
+        val result = repository.removePassword(
+            masterPassword = PASSWORD,
+            organizationId = "mockId-1",
+            keyConnectorUrl = "www.example.com",
+        )
+
+        assertEquals(
+            RemovePasswordResult.Error(error = MissingPropertyException("Key Connector URL")),
+            result,
+        )
+        coVerify(exactly = 0) {
+            keyConnectorManager.migrateExistingUserToKeyConnector(
+                userId = any(),
+                url = any(),
+                userKeyEncrypted = any(),
+                salt = any(),
+                masterPassword = any(),
+                kdf = any(),
+            )
+        }
+    }
+
+    @Test
+    fun `removePassword for an organization where the user is an admin should return error`() =
+        runTest {
+            fakeAuthDiskSource.userState = SINGLE_USER_STATE_1
+            val url = "www.example.com"
+            every { organizationManager.organizations } returns listOf(
+                createMockOrganization(
+                    number = 1,
+                    shouldUseKeyConnector = true,
+                    role = OrganizationType.ADMIN,
+                    keyConnectorUrl = url,
+                ),
+                createMockOrganization(
+                    number = 2,
+                    shouldUseKeyConnector = true,
+                    role = OrganizationType.USER,
+                    keyConnectorUrl = "www.attacker.com",
+                ),
+            )
+
+            val result = repository.removePassword(
+                masterPassword = PASSWORD,
+                organizationId = "mockId-1",
+                keyConnectorUrl = url,
+            )
+
+            assertEquals(
+                RemovePasswordResult.Error(error = MissingPropertyException("Key Connector URL")),
+                result,
+            )
+            coVerify(exactly = 0) {
+                keyConnectorManager.migrateExistingUserToKeyConnector(
+                    userId = any(),
+                    url = any(),
+                    userKeyEncrypted = any(),
+                    salt = any(),
+                    masterPassword = any(),
+                    kdf = any(),
+                )
+            }
+        }
 
     @Test
     fun `removePassword with migrateExistingUserToKeyConnector exception should return error`() =
@@ -5385,7 +5473,11 @@ class AuthRepositoryTest {
                 )
             } returns error.asFailure()
 
-            val result = repository.removePassword(masterPassword = PASSWORD)
+            val result = repository.removePassword(
+                masterPassword = PASSWORD,
+                organizationId = "mockId-1",
+                keyConnectorUrl = url,
+            )
 
             assertEquals(RemovePasswordResult.Error(error = error), result)
         }
@@ -5418,7 +5510,11 @@ class AuthRepositoryTest {
                 )
             } returns expectedResult.asSuccess()
 
-            val result = repository.removePassword(masterPassword = PASSWORD)
+            val result = repository.removePassword(
+                masterPassword = PASSWORD,
+                organizationId = "mockId-1",
+                keyConnectorUrl = url,
+            )
 
             assertEquals(
                 RemovePasswordResult.Error(error = error),
@@ -5454,7 +5550,11 @@ class AuthRepositoryTest {
                 )
             } returns expectedResult.asSuccess()
 
-            val result = repository.removePassword(masterPassword = PASSWORD)
+            val result = repository.removePassword(
+                masterPassword = PASSWORD,
+                organizationId = "mockId-1",
+                keyConnectorUrl = url,
+            )
 
             assertEquals(
                 RemovePasswordResult.WrongPasswordError,
@@ -5497,7 +5597,11 @@ class AuthRepositoryTest {
             every { vaultRepository.sync() } just runs
             every { settingsRepository.setDefaultsIfNecessary(userId = USER_ID_1) } just runs
 
-            val result = repository.removePassword(masterPassword = PASSWORD)
+            val result = repository.removePassword(
+                masterPassword = PASSWORD,
+                organizationId = "mockId-1",
+                keyConnectorUrl = url,
+            )
 
             assertEquals(RemovePasswordResult.Success, result)
             verify(exactly = 1) {

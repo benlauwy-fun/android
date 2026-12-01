@@ -188,4 +188,5 @@ private val DEFAULT_STATE = RemovePasswordState(
     labelDomain = "Confirm Key Connector domain".asText(),
     domainName = "bitwarden.com".asText(),
     organizationId = "org-id",
+    keyConnectorUrl = "bitwarden.com",
 )

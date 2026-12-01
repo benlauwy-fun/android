@@ -26,4 +26,13 @@ data class Organization(
     val userIsClaimedByOrganization: Boolean,
     val limitItemDeletion: Boolean,
     val shouldUseEvents: Boolean,
-)
+) {
+    /**
+     * Indicates that this organization requires the user to migrate from a master password to
+     * its key connector.
+     */
+    val requiresKeyConnectorMigration: Boolean
+        get() = isKeyConnectorEnabled &&
+            role != OrganizationType.OWNER &&
+            role != OrganizationType.ADMIN
+}

@@ -2,7 +2,6 @@ package com.x8bit.bitwarden.ui.platform.feature.rootnav
 
 import android.os.Parcelable
 import androidx.lifecycle.viewModelScope
-import com.bitwarden.network.model.OrganizationType
 import com.bitwarden.network.util.parseJwtTokenDataOrNull
 import com.bitwarden.ui.platform.base.BaseViewModel
 import com.bitwarden.ui.platform.base.util.toAndroidAppUriString
@@ -271,9 +270,7 @@ class RootNavViewModel @Inject constructor(
             ?.let(::parseJwtTokenDataOrNull)
             ?.isExternal == true
         val usesKeyConnectorAndNotAdmin = this.activeAccount.organizations.any {
-            it.isKeyConnectorEnabled &&
-                it.role != OrganizationType.OWNER &&
-                it.role != OrganizationType.ADMIN
+            it.requiresKeyConnectorMigration
         }
         val userIsNotUsingKeyConnector = !this.activeAccount.isUsingKeyConnector
         return isLoggedInUsingSso && usesKeyConnectorAndNotAdmin && userIsNotUsingKeyConnector
