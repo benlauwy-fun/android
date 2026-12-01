@@ -48,6 +48,11 @@ class StringExtensionsTest {
     }
 
     @Test
+    fun `isAndroidApp should ignore the case of the android app protocol`() {
+        assertTrue("AndroidApp://com.x8bit.bitwarden".isAndroidApp())
+    }
+
+    @Test
     fun `isAndroidApp should return false when doesn't start with android app protocol`() {
         assertFalse("com.x8bit.bitwarden".isAndroidApp())
     }

@@ -414,6 +414,34 @@ class CipherMatchingManagerTest {
         }
 
     @Test
+    fun `filterCiphersForMatches should not match a mixed case app login to a website`() =
+        runTest {
+            setupPublicSuffixes()
+            val ciphers = listOf(
+                createLoginCipher(uri = "AndroidApp://com.kraken.trade"),
+                createLoginCipher(
+                    uri = "ANDROIDAPP://accounts.example.com",
+                    match = UriMatchType.HOST,
+                ),
+            )
+
+            assertEquals(
+                emptyList<CipherListView>(),
+                cipherMatchingManager.filterCiphersForMatches(
+                    cipherListViews = ciphers,
+                    matchUri = "https://kraken.trade",
+                ),
+            )
+            assertEquals(
+                emptyList<CipherListView>(),
+                cipherMatchingManager.filterCiphersForMatches(
+                    cipherListViews = ciphers,
+                    matchUri = "https://accounts.example.com",
+                ),
+            )
+        }
+
+    @Test
     fun `filterCiphersForMatches should not derive a website from an app package name`() =
         runTest {
             setupPublicSuffixes()

@@ -66,7 +66,7 @@ fun String.toUriOrNull(): URI? =
  * Whether this [String] represents an android app URI.
  */
 fun String.isAndroidApp(): Boolean =
-    this.startsWith(ANDROID_APP_PROTOCOL)
+    this.startsWith(prefix = ANDROID_APP_PROTOCOL, ignoreCase = true)
 
 /**
  * Whether this [String] starts with an http or https protocol.
