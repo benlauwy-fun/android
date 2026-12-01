@@ -490,6 +490,30 @@ class CipherMatchingManagerTest {
         }
 
     @Test
+    fun `filterCiphersForMatches should host match an app login saved for that exact app`() =
+        runTest {
+            setupPublicSuffixes()
+            val matchingCipher = createLoginCipher(
+                uri = "androidapp://com.google.flashlight",
+                match = UriMatchType.HOST,
+            )
+            val ciphers = listOf(
+                matchingCipher,
+                createLoginCipher(
+                    uri = "androidapp://com.google.android.gm",
+                    match = UriMatchType.HOST,
+                ),
+            )
+
+            val actual = cipherMatchingManager.filterCiphersForMatches(
+                cipherListViews = ciphers,
+                matchUri = "androidapp://com.google.flashlight",
+            )
+
+            assertEquals(listOf(matchingCipher), actual)
+        }
+
+    @Test
     fun `filterCiphersForMatches should match apps and websites linked by equivalent domains`() =
         runTest {
             setupPublicSuffixes()
