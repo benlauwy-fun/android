@@ -999,6 +999,7 @@ class VaultItemScreenTest : BitwardenComposeTest() {
             value = "hidden password",
             isCopyable = true,
             isVisible = false,
+            canView = true,
         )
 
         EMPTY_VIEW_STATES
@@ -1042,6 +1043,7 @@ class VaultItemScreenTest : BitwardenComposeTest() {
             value = "hidden password",
             isCopyable = true,
             isVisible = false,
+            canView = true,
         )
 
         EMPTY_VIEW_STATES
@@ -1077,6 +1079,44 @@ class VaultItemScreenTest : BitwardenComposeTest() {
     }
 
     @Test
+    fun `hidden field show and copy buttons should not exist when canView is false`() {
+        val hiddenField = VaultItemState.ViewState.Content.Common.Custom.HiddenField(
+            id = "12345",
+            name = "hidden",
+            value = "hidden password",
+            isCopyable = false,
+            isVisible = false,
+            canView = false,
+        )
+
+        EMPTY_VIEW_STATES
+            .forEach { typeState ->
+                mutableStateFlow.update { currentState ->
+                    currentState.copy(
+                        viewState = typeState.copy(
+                            common = EMPTY_COMMON.copy(
+                                customFields = persistentListOf(hiddenField),
+                            ),
+                        ),
+                    )
+                }
+
+                composeTestRule
+                    .onNodeWithTextAfterScroll(hiddenField.name)
+                    .assertIsDisplayed()
+                composeTestRule
+                    .onNodeWithText(hiddenField.value)
+                    .assertDoesNotExist()
+                composeTestRule
+                    .onNodeWithTag("CustomFieldShowPasswordButton")
+                    .assertDoesNotExist()
+                composeTestRule
+                    .onNodeWithTag("CustomFieldCopyValueButton")
+                    .assertDoesNotExist()
+            }
+    }
+
+    @Test
     fun `on copy hidden field click should send CopyCustomHiddenFieldClick`() {
         val hiddenField = VaultItemState.ViewState.Content.Common.Custom.HiddenField(
             id = "12345",
@@ -1084,6 +1124,7 @@ class VaultItemScreenTest : BitwardenComposeTest() {
             value = "hidden password",
             isCopyable = true,
             isVisible = false,
+            canView = true,
         )
 
         EMPTY_VIEW_STATES
@@ -4275,6 +4316,7 @@ private val DEFAULT_COMMON: VaultItemState.ViewState.Content.Common =
                 value = "hidden password",
                 isCopyable = true,
                 isVisible = false,
+                canView = true,
             ),
             VaultItemState.ViewState.Content.Common.Custom.BooleanField(
                 id = "12345",

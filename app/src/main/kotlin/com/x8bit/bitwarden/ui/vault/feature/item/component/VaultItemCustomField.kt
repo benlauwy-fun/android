@@ -5,6 +5,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import com.bitwarden.ui.platform.components.button.BitwardenStandardIconButton
+import com.bitwarden.ui.platform.components.field.BitwardenHiddenPasswordField
 import com.bitwarden.ui.platform.components.field.BitwardenPasswordField
 import com.bitwarden.ui.platform.components.field.BitwardenTextField
 import com.bitwarden.ui.platform.components.icon.model.IconData
@@ -44,7 +45,15 @@ fun CustomField(
         }
 
         is VaultItemState.ViewState.Content.Common.Custom.HiddenField -> {
-            if (customField.isCopyable) {
+            if (!customField.canView) {
+                BitwardenHiddenPasswordField(
+                    label = customField.name,
+                    value = customField.value,
+                    passwordFieldTestTag = "CustomFieldValue",
+                    cardStyle = cardStyle,
+                    modifier = modifier.testTag("ViewCustomHiddenField"),
+                )
+            } else if (customField.isCopyable) {
                 BitwardenPasswordField(
                     label = customField.name,
                     value = customField.value,
