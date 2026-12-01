@@ -167,7 +167,7 @@ class AccessibilityParserTest : BaseRobolectricTest() {
             every { isVisibleToUser } returns false
             every { parent } returns null
         }
-        val topLevelFields = listOf(usernameField, passwordField, invisiblePasswordField)
+        val usernameCandidateFields = listOf(usernameField, passwordField)
         val passwordFields = listOf(passwordField)
         every {
             accessibilityNodeInfoManager.findAccessibilityNodeInfoList(
@@ -178,13 +178,13 @@ class AccessibilityParserTest : BaseRobolectricTest() {
             nestedFrameUsernameField,
             nestedFramePasswordField,
             usernameField,
-            passwordField,
             invisiblePasswordField,
+            passwordField,
         )
         every {
             accessibilityNodeInfoManager.findUsernameAccessibilityNodeInfo(
                 uri = uri,
-                allNodes = topLevelFields,
+                allNodes = usernameCandidateFields,
                 passwordNodes = passwordFields,
             )
         } returns usernameField
