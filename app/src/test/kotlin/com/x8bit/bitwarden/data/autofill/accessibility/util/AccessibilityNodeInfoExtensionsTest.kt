@@ -244,15 +244,22 @@ class AccessibilityNodeInfoExtensionsTest {
 
     @Test
     fun `isInNestedFrame when an ancestor's extras cannot be read should return true`() {
-        val unreadableNode = mockk<AccessibilityNodeInfo> {
-            every { extras } throws BadParcelableException("Bad parcel")
-            every { parent } returns null
-        }
-        val accessibilityNodeInfo = mockk<AccessibilityNodeInfo> {
-            every { parent } returns unreadableNode
-        }
+        listOf(
+            BadParcelableException("Bad parcel"),
+            IllegalStateException("Unable to unparcel extras"),
+            StackOverflowError(),
+        )
+            .forEach { error ->
+                val unreadableNode = mockk<AccessibilityNodeInfo> {
+                    every { extras } throws error
+                    every { parent } returns null
+                }
+                val accessibilityNodeInfo = mockk<AccessibilityNodeInfo> {
+                    every { parent } returns unreadableNode
+                }
 
-        assertTrue(accessibilityNodeInfo.isInNestedFrame)
+                assertTrue(accessibilityNodeInfo.isInNestedFrame)
+            }
     }
 
     @Test

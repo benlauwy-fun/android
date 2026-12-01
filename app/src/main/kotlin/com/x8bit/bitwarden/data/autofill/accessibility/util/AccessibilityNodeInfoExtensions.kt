@@ -88,6 +88,9 @@ private val AccessibilityNodeInfo.isNestedFrameContainer: Boolean
         true
     } catch (@Suppress("TooGenericExceptionCaught") _: RuntimeException) {
         true
+    } catch (_: StackOverflowError) {
+        // Deeply nested extras can exhaust the stack while unparceling.
+        true
     }
 
 /**
