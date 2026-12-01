@@ -67,4 +67,4 @@ private fun String.isSameUrlAs(other: String): Boolean =
     this.normalizedUrl == other.normalizedUrl
 
 private val String.normalizedUrl: String
-    get() = (this.toHttpUrlOrNull()?.toString() ?: this).trimEnd('/')
+    get() = this.toHttpUrlOrNull()?.toString() ?: this
