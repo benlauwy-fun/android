@@ -1113,6 +1113,12 @@ class VaultItemScreenTest : BitwardenComposeTest() {
                 composeTestRule
                     .onNodeWithTag("CustomFieldCopyValueButton")
                     .assertDoesNotExist()
+                composeTestRule
+                    .onAllNodes(
+                        (hasContentDescription("Show") or hasContentDescription("Copy")) and
+                            hasAnyAncestor(hasTestTag("ViewCustomHiddenField")),
+                    )
+                    .assertCountEquals(0)
             }
     }
 
