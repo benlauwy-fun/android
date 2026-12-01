@@ -297,5 +297,9 @@ jobs:
           _BRANCH_NAME: ${{ github.event.pull_request.head.ref }}
           _REPO: ${{ github.repository }}
           _TOKEN: ${{ steps.app-token.outputs.token }}
-        # A plain (non-force) push fails if the branch moved since the PR head this run evaluated.
-        run: git push "https://x-access-token:${_TOKEN}@github.com/${_REPO}.git" "refs/sdk-fix/head:refs/heads/$_BRANCH_NAME"
+          _HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        # The lease rejects the push unless the branch is still exactly at the PR head this run evaluated,
+        # so a branch that moved (including a rewind) is never overwritten or fast-forwarded past.
+        run: |
+          git push --force-with-lease="refs/heads/$_BRANCH_NAME:$_HEAD_SHA" \
+            "https://x-access-token:${_TOKEN}@github.com/${_REPO}.git" "refs/sdk-fix/head:refs/heads/$_BRANCH_NAME"
