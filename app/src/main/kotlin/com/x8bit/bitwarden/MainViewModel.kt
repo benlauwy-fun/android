@@ -26,7 +26,9 @@ import com.x8bit.bitwarden.data.auth.repository.util.getWebAuthResult
 import com.x8bit.bitwarden.data.auth.util.getCompleteRegistrationDataIntentOrNull
 import com.x8bit.bitwarden.data.auth.util.getPasswordlessRequestDataIntentOrNull
 import com.x8bit.bitwarden.data.autofill.accessibility.manager.AccessibilitySelectionManager
+import com.x8bit.bitwarden.data.autofill.manager.AutofillRequestTokenManager
 import com.x8bit.bitwarden.data.autofill.manager.AutofillSelectionManager
+import com.x8bit.bitwarden.data.autofill.util.getAutofillRequestTokenOrNull
 import com.x8bit.bitwarden.data.autofill.util.getAutofillSaveItemOrNull
 import com.x8bit.bitwarden.data.autofill.util.getAutofillSelectionDataOrNull
 import com.x8bit.bitwarden.data.billing.util.getPremiumCheckoutCallbackResult
@@ -81,6 +83,7 @@ class MainViewModel @Inject constructor(
     accessibilitySelectionManager: AccessibilitySelectionManager,
     autofillSelectionManager: AutofillSelectionManager,
     private val addTotpItemFromAuthenticatorManager: AddTotpItemFromAuthenticatorManager,
+    private val autofillRequestTokenManager: AutofillRequestTokenManager,
     private val specialCircumstanceManager: SpecialCircumstanceManager,
     private val garbageCollectionManager: GarbageCollectionManager,
     private val credentialProviderRequestManager: CredentialProviderRequestManager,
@@ -336,8 +339,17 @@ class MainViewModel @Inject constructor(
         isFirstIntent: Boolean,
     ) {
         val passwordlessRequestData = intent.getPasswordlessRequestDataIntentOrNull()
-        val autofillSaveItem = intent.getAutofillSaveItemOrNull()
-        val autofillSelectionData = intent.getAutofillSelectionDataOrNull()
+        // MainActivity is exported, so autofill data is only trusted when it carries a token
+        // that Bitwarden created.
+        val isTrustedAutofillRequest = autofillRequestTokenManager.isValidToken(
+            token = intent.getAutofillRequestTokenOrNull(),
+        )
+        val autofillSaveItem = intent
+            .getAutofillSaveItemOrNull()
+            ?.takeIf { isTrustedAutofillRequest }
+        val autofillSelectionData = intent
+            .getAutofillSelectionDataOrNull()
+            ?.takeIf { isTrustedAutofillRequest }
         val shareData = shareManager.getShareDataOrNull(intent = intent)
         val totpData: TotpData? =
             // First grab TOTP URI directly from the intent data:

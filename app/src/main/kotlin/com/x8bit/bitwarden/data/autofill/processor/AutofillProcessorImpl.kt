@@ -10,6 +10,7 @@ import com.bitwarden.policies.PolicyType
 import com.x8bit.bitwarden.data.autofill.builder.FillResponseBuilder
 import com.x8bit.bitwarden.data.autofill.builder.FilledDataBuilder
 import com.x8bit.bitwarden.data.autofill.builder.SaveInfoBuilder
+import com.x8bit.bitwarden.data.autofill.manager.AutofillRequestTokenManager
 import com.x8bit.bitwarden.data.autofill.model.AutofillAppInfo
 import com.x8bit.bitwarden.data.autofill.model.AutofillRequest
 import com.x8bit.bitwarden.data.autofill.parser.AutofillParser
@@ -35,6 +36,7 @@ class AutofillProcessorImpl(
     private val parser: AutofillParser,
     private val saveInfoBuilder: SaveInfoBuilder,
     private val settingsRepository: SettingsRepository,
+    private val autofillRequestTokenManager: AutofillRequestTokenManager,
 ) : AutofillProcessor {
 
     /**
@@ -103,6 +105,8 @@ class AutofillProcessorImpl(
                                 createAutofillSavedItemIntentSender(
                                     autofillAppInfo = autofillAppInfo,
                                     autofillSaveItem = autofillSaveItem,
+                                    autofillRequestToken = autofillRequestTokenManager
+                                        .createToken(),
                                 )
                             }
                             ?.let { saveCallback.onSuccess(it) }

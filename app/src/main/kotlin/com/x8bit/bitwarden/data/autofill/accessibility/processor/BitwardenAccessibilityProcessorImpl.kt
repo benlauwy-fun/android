@@ -14,6 +14,7 @@ import com.x8bit.bitwarden.data.autofill.accessibility.parser.AccessibilityParse
 import com.x8bit.bitwarden.data.autofill.accessibility.util.fillTextField
 import com.x8bit.bitwarden.data.autofill.accessibility.util.isSystemPackage
 import com.x8bit.bitwarden.data.autofill.accessibility.util.shouldSkipPackage
+import com.x8bit.bitwarden.data.autofill.manager.AutofillRequestTokenManager
 import com.x8bit.bitwarden.data.autofill.model.AutofillSelectionData
 import com.x8bit.bitwarden.data.autofill.util.createAutofillSelectionIntent
 import timber.log.Timber
@@ -28,6 +29,7 @@ class BitwardenAccessibilityProcessorImpl(
     private val launcherPackageNameManager: LauncherPackageNameManager,
     private val powerManager: PowerManager,
     private val toastManager: ToastManager,
+    private val autofillRequestTokenManager: AutofillRequestTokenManager,
 ) : BitwardenAccessibilityProcessor {
     override fun processAccessibilityEvent(
         event: AccessibilityEvent,
@@ -108,6 +110,7 @@ class BitwardenAccessibilityProcessorImpl(
                         framework = AutofillSelectionData.Framework.ACCESSIBILITY,
                         type = AutofillSelectionData.Type.LOGIN,
                         uri = uri.toString(),
+                        autofillRequestToken = autofillRequestTokenManager.createToken(),
                     ),
                 )
             }

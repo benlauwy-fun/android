@@ -16,6 +16,7 @@ import com.bitwarden.policies.PolicyType
 import com.x8bit.bitwarden.data.autofill.builder.FillResponseBuilder
 import com.x8bit.bitwarden.data.autofill.builder.FilledDataBuilder
 import com.x8bit.bitwarden.data.autofill.builder.SaveInfoBuilder
+import com.x8bit.bitwarden.data.autofill.manager.AutofillRequestTokenManager
 import com.x8bit.bitwarden.data.autofill.model.AutofillAppInfo
 import com.x8bit.bitwarden.data.autofill.model.AutofillPartition
 import com.x8bit.bitwarden.data.autofill.model.AutofillRequest
@@ -56,6 +57,9 @@ class AutofillProcessorTest {
     private val policyManager: PolicyManager = mockk()
     private val saveInfoBuilder: SaveInfoBuilder = mockk()
     private val settingsRepository: SettingsRepository = mockk()
+    private val autofillRequestTokenManager: AutofillRequestTokenManager = mockk {
+        every { createToken() } returns AUTOFILL_REQUEST_TOKEN
+    }
 
     private val appInfo: AutofillAppInfo = AutofillAppInfo(
         context = mockk(),
@@ -77,6 +81,7 @@ class AutofillProcessorTest {
             policyManager = policyManager,
             saveInfoBuilder = saveInfoBuilder,
             settingsRepository = settingsRepository,
+            autofillRequestTokenManager = autofillRequestTokenManager,
         )
     }
 
@@ -392,6 +397,7 @@ class AutofillProcessorTest {
             createAutofillSavedItemIntentSender(
                 autofillAppInfo = appInfo,
                 autofillSaveItem = autofillSaveItem,
+                autofillRequestToken = AUTOFILL_REQUEST_TOKEN,
             )
         } returns intentSender
 
@@ -413,6 +419,7 @@ class AutofillProcessorTest {
             createAutofillSavedItemIntentSender(
                 autofillAppInfo = appInfo,
                 autofillSaveItem = autofillSaveItem,
+                autofillRequestToken = AUTOFILL_REQUEST_TOKEN,
             )
             saveCallback.onSuccess(intentSender)
         }
@@ -467,7 +474,7 @@ class AutofillProcessorTest {
             saveCallback.onSuccess()
         }
         verify(exactly = 0) {
-            createAutofillSavedItemIntentSender(any(), any())
+            createAutofillSavedItemIntentSender(any(), any(), any())
         }
     }
 
@@ -619,3 +626,5 @@ class AutofillProcessorTest {
 }
 
 private const val PACKAGE_NAME: String = "com.google"
+
+private const val AUTOFILL_REQUEST_TOKEN: String = "autofill-request-token"

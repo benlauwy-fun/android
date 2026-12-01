@@ -8,6 +8,7 @@ import android.service.autofill.SaveInfo
 import android.view.View
 import android.view.autofill.AutofillId
 import com.bitwarden.core.data.util.mockBuilder
+import com.x8bit.bitwarden.data.autofill.manager.AutofillRequestTokenManager
 import com.x8bit.bitwarden.data.autofill.model.AutofillAppInfo
 import com.x8bit.bitwarden.data.autofill.model.AutofillCipher
 import com.x8bit.bitwarden.data.autofill.model.AutofillPartition
@@ -61,6 +62,9 @@ class FillResponseBuilderTest {
         every { this@mockk.autofillCipher } returns autofillCipherNoId
     }
     private val saveInfo: SaveInfo = mockk()
+    private val autofillRequestTokenManager: AutofillRequestTokenManager = mockk {
+        every { createToken() } returns AUTOFILL_REQUEST_TOKEN
+    }
 
     @BeforeEach
     fun setup() {
@@ -76,7 +80,9 @@ class FillResponseBuilderTest {
             )
         } returns intentSender
 
-        fillResponseBuilder = FillResponseBuilderImpl()
+        fillResponseBuilder = FillResponseBuilderImpl(
+            autofillRequestTokenManager = autofillRequestTokenManager,
+        )
     }
 
     @AfterEach
@@ -169,6 +175,7 @@ class FillResponseBuilderTest {
         every {
             filledData.buildVaultItemDataset(
                 autofillAppInfo = appInfo,
+                autofillRequestToken = AUTOFILL_REQUEST_TOKEN,
             )
         } returns vaultItemDataSet
         mockBuilder<FillResponse.Builder> {
@@ -206,6 +213,7 @@ class FillResponseBuilderTest {
             )
             filledData.buildVaultItemDataset(
                 autofillAppInfo = appInfo,
+                autofillRequestToken = AUTOFILL_REQUEST_TOKEN,
             )
             anyConstructed<FillResponse.Builder>().addDataset(vaultItemDataSet)
             anyConstructed<FillResponse.Builder>().setIgnoredIds(
@@ -271,6 +279,7 @@ class FillResponseBuilderTest {
         every {
             filledData.buildVaultItemDataset(
                 autofillAppInfo = appInfo,
+                autofillRequestToken = AUTOFILL_REQUEST_TOKEN,
             )
         } returns vaultItemDataSet
         mockBuilder<FillResponse.Builder> {
@@ -305,6 +314,7 @@ class FillResponseBuilderTest {
             )
             filledData.buildVaultItemDataset(
                 autofillAppInfo = appInfo,
+                autofillRequestToken = AUTOFILL_REQUEST_TOKEN,
             )
             anyConstructed<FillResponse.Builder>().addDataset(vaultItemDataSet)
             anyConstructed<FillResponse.Builder>().setIgnoredIds(
@@ -318,6 +328,7 @@ class FillResponseBuilderTest {
     }
 
     companion object {
+        private const val AUTOFILL_REQUEST_TOKEN: String = "autofill-request-token"
         private const val AUTOFILL_TYPE: Int = View.AUTOFILL_TYPE_TEXT
         private const val CIPHER_ID: String = "1234567890"
         private const val PACKAGE_NAME: String = "com.x8bit.bitwarden"

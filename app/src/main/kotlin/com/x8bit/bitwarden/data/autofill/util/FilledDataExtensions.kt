@@ -30,6 +30,7 @@ val FilledData.fillableAutofillIds: List<AutofillId>
  */
 fun FilledData.buildVaultItemDataset(
     autofillAppInfo: AutofillAppInfo,
+    autofillRequestToken: String,
 ): Dataset {
     val intent = createAutofillSelectionIntent(
         context = autofillAppInfo.context,
@@ -40,6 +41,7 @@ fun FilledData.buildVaultItemDataset(
             is AutofillPartition.Identity -> AutofillSelectionData.Type.IDENTITY
         },
         uri = this.uri,
+        autofillRequestToken = autofillRequestToken,
     )
 
     val pendingIntent = PendingIntent
