@@ -266,7 +266,6 @@ class SetPasswordViewModelTest : BaseViewModelTest() {
             }
         }
 
-    @Suppress("MaxLineLength")
     @Test
     fun `SubmitClicked with untrusted organization key and no account recovery sets password`() =
         runTest {
@@ -305,7 +304,9 @@ class SetPasswordViewModelTest : BaseViewModelTest() {
             val password = "TestPassword123"
             coEvery {
                 authRepository.getOrganizationTrustDetails(ORGANIZATION_IDENTIFIER)
-            } returns OrganizationTrustDetailsResult.KeyMismatch
+            } returns OrganizationTrustDetailsResult.KeyMismatch(
+                isResetPasswordEnabled = true,
+            )
             val viewModel = createViewModel()
             viewModel.trySendAction(SetPasswordAction.PasswordInputChanged(password))
             viewModel.trySendAction(SetPasswordAction.RetypePasswordInputChanged(password))
@@ -335,10 +336,40 @@ class SetPasswordViewModelTest : BaseViewModelTest() {
         }
 
     @Test
+    fun `SubmitClicked with changed organization key and no account recovery sets password`() =
+        runTest {
+            val password = "TestPassword123"
+            coEvery {
+                authRepository.getOrganizationTrustDetails(ORGANIZATION_IDENTIFIER)
+            } returns OrganizationTrustDetailsResult.KeyMismatch(isResetPasswordEnabled = false)
+            coEvery {
+                authRepository.setPassword(
+                    organizationIdentifier = ORGANIZATION_IDENTIFIER,
+                    password = password,
+                    passwordHint = "",
+                )
+            } returns SetPasswordResult.Success
+            val viewModel = createViewModel()
+            viewModel.trySendAction(SetPasswordAction.PasswordInputChanged(password))
+            viewModel.trySendAction(SetPasswordAction.RetypePasswordInputChanged(password))
+
+            viewModel.trySendAction(SetPasswordAction.SubmitClick)
+
+            coVerify(exactly = 1) {
+                authRepository.setPassword(
+                    organizationIdentifier = ORGANIZATION_IDENTIFIER,
+                    password = password,
+                    passwordHint = "",
+                )
+            }
+        }
+
+    @Test
     fun `TrustOrganizationClick should pin the key and set the password`() = runTest {
         val password = "TestPassword123"
         every {
             authRepository.trustOrganizationPublicKey(
+                organizationIdentifier = ORGANIZATION_IDENTIFIER,
                 organizationId = ORGANIZATION_ID,
                 publicKey = ORGANIZATION_PUBLIC_KEY,
             )
@@ -363,6 +394,7 @@ class SetPasswordViewModelTest : BaseViewModelTest() {
 
         coVerify(exactly = 1) {
             authRepository.trustOrganizationPublicKey(
+                organizationIdentifier = ORGANIZATION_IDENTIFIER,
                 organizationId = ORGANIZATION_ID,
                 publicKey = ORGANIZATION_PUBLIC_KEY,
             )

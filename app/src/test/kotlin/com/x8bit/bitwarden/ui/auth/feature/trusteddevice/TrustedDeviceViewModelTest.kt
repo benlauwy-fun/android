@@ -221,7 +221,9 @@ class TrustedDeviceViewModelTest : BaseViewModelTest() {
             every { authRepository.shouldTrustDevice = true } just runs
             coEvery {
                 authRepository.getOrganizationTrustDetails(ORGANIZATION_IDENTIFIER)
-            } returns OrganizationTrustDetailsResult.KeyMismatch
+            } returns OrganizationTrustDetailsResult.KeyMismatch(
+                isResetPasswordEnabled = true,
+            )
             val viewModel = createViewModel()
 
             viewModel.trySendAction(TrustedDeviceAction.ContinueClick)
@@ -244,9 +246,35 @@ class TrustedDeviceViewModelTest : BaseViewModelTest() {
         }
 
     @Test
+    fun `on DismissDialog from the trust dialog should not pin the key or create the user`() =
+        runTest {
+            every { authRepository.shouldTrustDevice = true } just runs
+            coEvery {
+                authRepository.getOrganizationTrustDetails(ORGANIZATION_IDENTIFIER)
+            } returns TRUSTED_ORGANIZATION_DETAILS.copy(isTrusted = false)
+            val viewModel = createViewModel()
+            viewModel.trySendAction(TrustedDeviceAction.ContinueClick)
+
+            viewModel.trySendAction(TrustedDeviceAction.DismissDialog)
+
+            assertEquals(DEFAULT_STATE, viewModel.stateFlow.value)
+            verify(exactly = 0) {
+                authRepository.trustOrganizationPublicKey(
+                    organizationIdentifier = any(),
+                    organizationId = any(),
+                    publicKey = any(),
+                )
+            }
+            coVerify(exactly = 0) {
+                authRepository.createNewSsoUser()
+            }
+        }
+
+    @Test
     fun `on TrustOrganizationClick should pin the key and create the new user`() = runTest {
         every {
             authRepository.trustOrganizationPublicKey(
+                organizationIdentifier = ORGANIZATION_IDENTIFIER,
                 organizationId = ORGANIZATION_ID,
                 publicKey = ORGANIZATION_PUBLIC_KEY,
             )
@@ -264,6 +292,7 @@ class TrustedDeviceViewModelTest : BaseViewModelTest() {
         assertEquals(DEFAULT_STATE, viewModel.stateFlow.value)
         coVerify(exactly = 1) {
             authRepository.trustOrganizationPublicKey(
+                organizationIdentifier = ORGANIZATION_IDENTIFIER,
                 organizationId = ORGANIZATION_ID,
                 publicKey = ORGANIZATION_PUBLIC_KEY,
             )

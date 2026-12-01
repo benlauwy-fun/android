@@ -24,9 +24,15 @@ sealed class OrganizationTrustDetailsResult {
     ) : OrganizationTrustDetailsResult()
 
     /**
-     * The public key returned by the server does not match the one the user confirmed before.
+     * The organization or public key returned by the server does not match the one the user
+     * confirmed before.
+     *
+     * @property isResetPasswordEnabled Whether the organization requires account recovery
+     * enrollment.
      */
-    data object KeyMismatch : OrganizationTrustDetailsResult()
+    data class KeyMismatch(
+        val isResetPasswordEnabled: Boolean,
+    ) : OrganizationTrustDetailsResult()
 
     /**
      * There was an error getting the organization details.

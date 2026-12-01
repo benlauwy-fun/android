@@ -253,15 +253,24 @@ class AuthDiskSourceImpl(
         putBoolean(TDE_LOGIN_COMPLETE.appendIdentifier(userId), isTdeLoginComplete)
     }
 
-    override fun getOrganizationPublicKeyFingerprint(organizationId: String): String? =
-        getString(key = ORGANIZATION_PUBLIC_KEY_FINGERPRINT_KEY.appendIdentifier(organizationId))
+    override fun getOrganizationPublicKeyFingerprint(
+        userId: String,
+        organizationIdentifier: String,
+    ): String? = getString(
+        key = ORGANIZATION_PUBLIC_KEY_FINGERPRINT_KEY
+            .appendIdentifier(userId)
+            .appendIdentifier(organizationIdentifier),
+    )
 
     override fun storeOrganizationPublicKeyFingerprint(
-        organizationId: String,
+        userId: String,
+        organizationIdentifier: String,
         fingerprint: String?,
     ) {
         putString(
-            key = ORGANIZATION_PUBLIC_KEY_FINGERPRINT_KEY.appendIdentifier(organizationId),
+            key = ORGANIZATION_PUBLIC_KEY_FINGERPRINT_KEY
+                .appendIdentifier(userId)
+                .appendIdentifier(organizationIdentifier),
             value = fingerprint,
         )
     }

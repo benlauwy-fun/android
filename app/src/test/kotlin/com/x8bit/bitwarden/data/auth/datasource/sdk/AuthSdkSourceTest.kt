@@ -368,9 +368,8 @@ class AuthSdkSourceTest {
         }
     }
 
-    @Suppress("MaxLineLength")
     @Test
-    fun `getOrganizationFingerprint should call SDK with the organization ID as fingerprint material`() =
+    fun `getOrganizationFingerprint should use the organization ID as fingerprint material`() =
         runBlocking {
             val slot = slot<suspend Client.() -> String>()
             coEvery {

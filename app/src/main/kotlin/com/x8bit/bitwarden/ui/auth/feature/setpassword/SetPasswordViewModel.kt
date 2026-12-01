@@ -240,6 +240,7 @@ class SetPasswordViewModel @Inject constructor(
      */
     private fun handleTrustOrganizationClick(action: SetPasswordAction.TrustOrganizationClick) {
         authRepository.trustOrganizationPublicKey(
+            organizationIdentifier = state.organizationIdentifier,
             organizationId = action.organizationId,
             publicKey = action.publicKey,
         )
@@ -266,7 +267,11 @@ class SetPasswordViewModel @Inject constructor(
                 }
             }
 
-            OrganizationTrustDetailsResult.KeyMismatch -> {
+            is OrganizationTrustDetailsResult.KeyMismatch -> {
+                if (!result.isResetPasswordEnabled) {
+                    submitPassword()
+                    return
+                }
                 mutableStateFlow.update {
                     it.copy(
                         dialogState = SetPasswordState.DialogState.Error(

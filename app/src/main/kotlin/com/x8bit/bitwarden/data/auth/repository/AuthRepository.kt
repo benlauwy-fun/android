@@ -144,10 +144,14 @@ interface AuthRepository :
     ): OrganizationTrustDetailsResult
 
     /**
-     * Pins the [publicKey] the user confirmed for the organization with the given
-     * [organizationId]. An existing pin is never replaced.
+     * Pins the organization ID and [publicKey] the active user confirmed for the SSO
+     * [organizationIdentifier]. An existing pin is never replaced.
      */
-    fun trustOrganizationPublicKey(organizationId: String, publicKey: String)
+    fun trustOrganizationPublicKey(
+        organizationIdentifier: String,
+        organizationId: String,
+        publicKey: String,
+    )
 
     /**
      * Attempt to create a new user via SSO and log them into their account. Upon success the new

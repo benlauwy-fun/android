@@ -121,7 +121,7 @@ class TrustedDeviceViewModel @Inject constructor(
                 }
             }
 
-            OrganizationTrustDetailsResult.KeyMismatch -> {
+            is OrganizationTrustDetailsResult.KeyMismatch -> {
                 mutableStateFlow.update {
                     it.copy(
                         dialogState = TrustedDeviceState.DialogState.Error(
@@ -195,10 +195,13 @@ class TrustedDeviceViewModel @Inject constructor(
     }
 
     private fun handleTrustOrganizationClick(action: TrustedDeviceAction.TrustOrganizationClick) {
-        authRepository.trustOrganizationPublicKey(
-            organizationId = action.organizationId,
-            publicKey = action.publicKey,
-        )
+        authRepository.rememberedOrgIdentifier?.let { organizationIdentifier ->
+            authRepository.trustOrganizationPublicKey(
+                organizationIdentifier = organizationIdentifier,
+                organizationId = action.organizationId,
+                publicKey = action.publicKey,
+            )
+        }
         createNewSsoUser()
     }
 

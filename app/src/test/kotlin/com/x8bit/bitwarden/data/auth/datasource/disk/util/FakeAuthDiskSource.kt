@@ -44,7 +44,8 @@ class FakeAuthDiskSource : AuthDiskSource {
     private val storedShouldUseKeyConnector = mutableMapOf<String, Boolean?>()
     private val storedIsTdeLoginComplete = mutableMapOf<String, Boolean?>()
     private val storedShouldTrustDevice = mutableMapOf<String, Boolean?>()
-    private val storedOrganizationPublicKeyFingerprints = mutableMapOf<String, String?>()
+    private val storedOrganizationPublicKeyFingerprints =
+        mutableMapOf<Pair<String, String>, String?>()
     private val storedInvalidUnlockAttempts = mutableMapOf<String, Int?>()
     private val storedLocalUserDataKeys = mutableMapOf<String, String?>()
     private val storedTwoFactorTokens = mutableMapOf<String, String?>()
@@ -141,14 +142,17 @@ class FakeAuthDiskSource : AuthDiskSource {
         storedIsTdeLoginComplete[userId] = isTdeLoginComplete
     }
 
-    override fun getOrganizationPublicKeyFingerprint(organizationId: String): String? =
-        storedOrganizationPublicKeyFingerprints[organizationId]
+    override fun getOrganizationPublicKeyFingerprint(
+        userId: String,
+        organizationIdentifier: String,
+    ): String? = storedOrganizationPublicKeyFingerprints[userId to organizationIdentifier]
 
     override fun storeOrganizationPublicKeyFingerprint(
-        organizationId: String,
+        userId: String,
+        organizationIdentifier: String,
         fingerprint: String?,
     ) {
-        storedOrganizationPublicKeyFingerprints[organizationId] = fingerprint
+        storedOrganizationPublicKeyFingerprints[userId to organizationIdentifier] = fingerprint
     }
 
     override fun getShouldTrustDevice(userId: String): Boolean? =

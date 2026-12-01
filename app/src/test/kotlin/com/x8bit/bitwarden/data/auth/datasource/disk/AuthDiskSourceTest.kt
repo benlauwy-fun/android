@@ -157,24 +157,26 @@ class AuthDiskSourceTest {
 
     @Test
     fun `getOrganizationPublicKeyFingerprint should pull from SharedPreferences`() {
-        val organizationId = "organizationId"
-        val key = "bwPreferencesStorage:organizationPublicKeyFingerprint_$organizationId"
-        assertNull(authDiskSource.getOrganizationPublicKeyFingerprint(organizationId))
+        val userId = "userId"
+        val orgIdentifier = "orgIdentifier"
+        val key = "bwPreferencesStorage:organizationPublicKeyFingerprint_${userId}_$orgIdentifier"
+        assertNull(authDiskSource.getOrganizationPublicKeyFingerprint(userId, orgIdentifier))
 
         fakeSharedPreferences.edit { putString(key, "fingerprint") }
 
         assertEquals(
             "fingerprint",
-            authDiskSource.getOrganizationPublicKeyFingerprint(organizationId),
+            authDiskSource.getOrganizationPublicKeyFingerprint(userId, orgIdentifier),
         )
     }
 
     @Test
     fun `storeOrganizationPublicKeyFingerprint should update SharedPreferences`() {
-        val organizationId = "organizationId"
-        val key = "bwPreferencesStorage:organizationPublicKeyFingerprint_$organizationId"
+        val userId = "userId"
+        val orgIdentifier = "orgIdentifier"
+        val key = "bwPreferencesStorage:organizationPublicKeyFingerprint_${userId}_$orgIdentifier"
 
-        authDiskSource.storeOrganizationPublicKeyFingerprint(organizationId, "fingerprint")
+        authDiskSource.storeOrganizationPublicKeyFingerprint(userId, orgIdentifier, "fingerprint")
 
         assertEquals("fingerprint", fakeSharedPreferences.getString(key, null))
     }

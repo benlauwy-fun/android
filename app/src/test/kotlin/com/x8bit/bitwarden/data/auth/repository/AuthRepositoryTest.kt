@@ -172,6 +172,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertDoesNotThrow
+import java.security.MessageDigest
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
@@ -828,7 +829,8 @@ class AuthRepositoryTest {
         val orgId = "organizationId"
         fakeAuthDiskSource.userState = SINGLE_USER_STATE_1
         fakeAuthDiskSource.rememberedOrgIdentifier = orgIdentifier
-        repository.trustOrganizationPublicKey(
+        pinOrganizationKey(
+            organizationIdentifier = orgIdentifier,
             organizationId = orgId,
             publicKey = "previouslyConfirmedOrgKey",
         )
@@ -901,7 +903,11 @@ class AuthRepositoryTest {
         val orgId = "organizationId"
         val orgPublicKey = "organizationPublicKey"
         mockOrganizationTrustDetails(orgIdentifier, orgId, orgPublicKey)
-        repository.trustOrganizationPublicKey(organizationId = orgId, publicKey = orgPublicKey)
+        pinOrganizationKey(
+            organizationIdentifier = orgIdentifier,
+            organizationId = orgId,
+            publicKey = orgPublicKey,
+        )
 
         assertEquals(
             OrganizationTrustDetailsResult.Success(
@@ -920,13 +926,14 @@ class AuthRepositoryTest {
         val orgIdentifier = "orgIdentifier"
         val orgId = "organizationId"
         mockOrganizationTrustDetails(orgIdentifier, orgId, "attackerOrgPublicKey")
-        repository.trustOrganizationPublicKey(
+        pinOrganizationKey(
+            organizationIdentifier = orgIdentifier,
             organizationId = orgId,
             publicKey = "previouslyConfirmedOrgKey",
         )
 
         assertEquals(
-            OrganizationTrustDetailsResult.KeyMismatch,
+            OrganizationTrustDetailsResult.KeyMismatch(isResetPasswordEnabled = true),
             repository.getOrganizationTrustDetails(orgIdentifier),
         )
     }
@@ -944,6 +951,7 @@ class AuthRepositoryTest {
         )
             .asSuccess()
         coEvery { organizationService.getOrganizationKeys(orgId) } returns error.asFailure()
+        fakeAuthDiskSource.userState = SINGLE_USER_STATE_1
 
         assertEquals(
             OrganizationTrustDetailsResult.Error(error = error),
@@ -953,23 +961,103 @@ class AuthRepositoryTest {
 
     @Test
     fun `trustOrganizationPublicKey does not replace an existing pin`() = runTest {
-        val orgId = "organizationId"
-        repository.trustOrganizationPublicKey(organizationId = orgId, publicKey = "firstKey")
-        val pinnedFingerprint = fakeAuthDiskSource.getOrganizationPublicKeyFingerprint(orgId)
+        val orgIdentifier = "orgIdentifier"
+        fakeAuthDiskSource.userState = SINGLE_USER_STATE_1
+        repository.trustOrganizationPublicKey(
+            organizationIdentifier = orgIdentifier,
+            organizationId = "organizationId",
+            publicKey = "firstKey",
+        )
+        val pinnedFingerprint = fakeAuthDiskSource.getOrganizationPublicKeyFingerprint(
+            userId = USER_ID_1,
+            organizationIdentifier = orgIdentifier,
+        )
 
-        repository.trustOrganizationPublicKey(organizationId = orgId, publicKey = "secondKey")
+        repository.trustOrganizationPublicKey(
+            organizationIdentifier = orgIdentifier,
+            organizationId = "organizationId",
+            publicKey = "secondKey",
+        )
 
         assertEquals(
+            organizationKeyFingerprint(organizationId = "organizationId", publicKey = "firstKey"),
             pinnedFingerprint,
-            fakeAuthDiskSource.getOrganizationPublicKeyFingerprint(orgId),
+        )
+        assertEquals(
+            pinnedFingerprint,
+            fakeAuthDiskSource.getOrganizationPublicKeyFingerprint(
+                userId = USER_ID_1,
+                organizationIdentifier = orgIdentifier,
+            ),
         )
     }
+
+    @Test
+    fun `createNewSsoUser when organization ID changed does not register the user`() = runTest {
+        val orgIdentifier = "rememberedOrgIdentifier"
+        val orgId = "organizationId"
+        val orgPublicKey = "organizationPublicKey"
+        fakeAuthDiskSource.userState = SINGLE_USER_STATE_1
+        fakeAuthDiskSource.rememberedOrgIdentifier = orgIdentifier
+        pinOrganizationKey(
+            organizationIdentifier = orgIdentifier,
+            organizationId = "otherOrganizationId",
+            publicKey = orgPublicKey,
+        )
+        coEvery {
+            organizationService.getOrganizationAutoEnrollStatus(orgIdentifier)
+        } returns OrganizationAutoEnrollStatusResponseJson(
+            organizationId = orgId,
+            isResetPasswordEnabled = true,
+        )
+            .asSuccess()
+        coEvery {
+            organizationService.getOrganizationKeys(orgId)
+        } returns OrganizationKeysResponseJson(privateKey = null, publicKey = orgPublicKey)
+            .asSuccess()
+
+        val result = repository.createNewSsoUser()
+
+        assertTrue(
+            (result as NewSsoUserResult.Failure).error is UntrustedOrganizationKeyException,
+        )
+        coVerify(exactly = 0) {
+            authSdkSource.makeRegisterTdeKeysAndUnlockVault(
+                userId = any(),
+                email = any(),
+                orgPublicKey = any(),
+                rememberDevice = any(),
+            )
+        }
+    }
+
+    private fun pinOrganizationKey(
+        organizationIdentifier: String,
+        organizationId: String,
+        publicKey: String,
+    ) {
+        fakeAuthDiskSource.storeOrganizationPublicKeyFingerprint(
+            userId = USER_ID_1,
+            organizationIdentifier = organizationIdentifier,
+            fingerprint = organizationKeyFingerprint(
+                organizationId = organizationId,
+                publicKey = publicKey,
+            ),
+        )
+    }
+
+    private fun organizationKeyFingerprint(organizationId: String, publicKey: String): String =
+        MessageDigest
+            .getInstance("SHA-256")
+            .digest("$organizationId:$publicKey".toByteArray(Charsets.UTF_8))
+            .joinToString(separator = "") { "%02x".format(it) }
 
     private fun mockOrganizationTrustDetails(
         orgIdentifier: String,
         orgId: String,
         orgPublicKey: String,
     ) {
+        fakeAuthDiskSource.userState = SINGLE_USER_STATE_1
         coEvery {
             organizationService.getOrganizationAutoEnrollStatus(orgIdentifier)
         } returns OrganizationAutoEnrollStatusResponseJson(
@@ -1063,7 +1151,8 @@ class AuthRepositoryTest {
             val orgIdentifier = "rememberedOrgIdentifier"
             val orgId = "organizationId"
             val orgPublicKey = "organizationPublicKey"
-            repository.trustOrganizationPublicKey(
+            pinOrganizationKey(
+                organizationIdentifier = orgIdentifier,
                 organizationId = orgId,
                 publicKey = orgPublicKey,
             )
@@ -1121,7 +1210,8 @@ class AuthRepositoryTest {
             val orgIdentifier = "rememberedOrgIdentifier"
             val orgId = "organizationId"
             val orgPublicKey = "organizationPublicKey"
-            repository.trustOrganizationPublicKey(
+            pinOrganizationKey(
+                organizationIdentifier = orgIdentifier,
                 organizationId = orgId,
                 publicKey = orgPublicKey,
             )
@@ -1181,7 +1271,8 @@ class AuthRepositoryTest {
             val orgIdentifier = "rememberedOrgIdentifier"
             val orgId = "organizationId"
             val orgPublicKey = "organizationPublicKey"
-            repository.trustOrganizationPublicKey(
+            pinOrganizationKey(
+                organizationIdentifier = orgIdentifier,
                 organizationId = orgId,
                 publicKey = orgPublicKey,
             )
@@ -1272,7 +1363,8 @@ class AuthRepositoryTest {
             val orgIdentifier = "rememberedOrgIdentifier"
             val orgId = "organizationId"
             val orgPublicKey = "organizationPublicKey"
-            repository.trustOrganizationPublicKey(
+            pinOrganizationKey(
+                organizationIdentifier = orgIdentifier,
                 organizationId = orgId,
                 publicKey = orgPublicKey,
             )
@@ -1349,7 +1441,8 @@ class AuthRepositoryTest {
             val orgIdentifier = "rememberedOrgIdentifier"
             val orgId = "organizationId"
             val orgPublicKey = "organizationPublicKey"
-            repository.trustOrganizationPublicKey(
+            pinOrganizationKey(
+                organizationIdentifier = orgIdentifier,
                 organizationId = orgId,
                 publicKey = orgPublicKey,
             )
@@ -1445,7 +1538,8 @@ class AuthRepositoryTest {
             val orgIdentifier = "rememberedOrgIdentifier"
             val orgId = "organizationId"
             val orgPublicKey = "organizationPublicKey"
-            repository.trustOrganizationPublicKey(
+            pinOrganizationKey(
+                organizationIdentifier = orgIdentifier,
                 organizationId = orgId,
                 publicKey = orgPublicKey,
             )
@@ -1549,7 +1643,8 @@ class AuthRepositoryTest {
             val orgIdentifier = "rememberedOrgIdentifier"
             val orgId = "organizationId"
             val orgPublicKey = "organizationPublicKey"
-            repository.trustOrganizationPublicKey(
+            pinOrganizationKey(
+                organizationIdentifier = orgIdentifier,
                 organizationId = orgId,
                 publicKey = orgPublicKey,
             )
@@ -6064,7 +6159,8 @@ class AuthRepositoryTest {
                 isResetPasswordEnabled = isResetPasswordEnabled,
             )
             val orgPublicKey = "orgPublicKey"
-            repository.trustOrganizationPublicKey(
+            pinOrganizationKey(
+                organizationIdentifier = organizationIdentifier,
                 organizationId = organizationId,
                 publicKey = orgPublicKey,
             )
@@ -6134,7 +6230,8 @@ class AuthRepositoryTest {
                 isResetPasswordEnabled = isResetPasswordEnabled,
             )
             val orgPublicKey = "orgPublicKey"
-            repository.trustOrganizationPublicKey(
+            pinOrganizationKey(
+                organizationIdentifier = organizationIdentifier,
                 organizationId = organizationId,
                 publicKey = orgPublicKey,
             )
@@ -6222,7 +6319,8 @@ class AuthRepositoryTest {
                 isResetPasswordEnabled = isResetPasswordEnabled,
             )
             val orgPublicKey = "orgPublicKey"
-            repository.trustOrganizationPublicKey(
+            pinOrganizationKey(
+                organizationIdentifier = organizationIdentifier,
                 organizationId = organizationId,
                 publicKey = orgPublicKey,
             )
@@ -6397,7 +6495,8 @@ class AuthRepositoryTest {
             val privateRsaKey = "privateRsaKey"
             val publicRsaKey = "publicRsaKey"
             val publicOrgKey = "publicOrgKey"
-            repository.trustOrganizationPublicKey(
+            pinOrganizationKey(
+                organizationIdentifier = organizationIdentifier,
                 organizationId = organizationId,
                 publicKey = publicOrgKey,
             )
@@ -6499,7 +6598,8 @@ class AuthRepositoryTest {
         val organizationIdentifier = "organizationIdentifier"
         val organizationId = "organizationId"
         fakeAuthDiskSource.userState = SINGLE_USER_STATE_1
-        repository.trustOrganizationPublicKey(
+        pinOrganizationKey(
+            organizationIdentifier = organizationIdentifier,
             organizationId = organizationId,
             publicKey = "previouslyConfirmedOrgKey",
         )
@@ -6556,7 +6656,8 @@ class AuthRepositoryTest {
             val privateRsaKey = "privateRsaKey"
             val publicRsaKey = "publicRsaKey"
             val publicOrgKey = "publicOrgKey"
-            repository.trustOrganizationPublicKey(
+            pinOrganizationKey(
+                organizationIdentifier = organizationIdentifier,
                 organizationId = organizationId,
                 publicKey = "previouslyConfirmedOrgKey",
             )
@@ -6647,7 +6748,8 @@ class AuthRepositoryTest {
         val organizationId = "orgId"
         val encryptedUserKey = "encryptedUserKey"
         val publicOrgKey = "publicOrgKey"
-        repository.trustOrganizationPublicKey(
+        pinOrganizationKey(
+            organizationIdentifier = organizationIdentifier,
             organizationId = organizationId,
             publicKey = publicOrgKey,
         )
@@ -6757,7 +6859,8 @@ class AuthRepositoryTest {
             val privateRsaKey = "privateRsaKey"
             val publicRsaKey = "publicRsaKey"
             val publicOrgKey = "publicOrgKey"
-            repository.trustOrganizationPublicKey(
+            pinOrganizationKey(
+                organizationIdentifier = organizationIdentifier,
                 organizationId = organizationId,
                 publicKey = publicOrgKey,
             )
