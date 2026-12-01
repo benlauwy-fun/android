@@ -73,14 +73,18 @@ val AccessibilityNodeInfo.isInNestedFrame: Boolean
 /**
  * Returns true if this [AccessibilityNodeInfo] is a frame container exposed by a supported
  * browser engine (Chromium sets the `chromeRole` extra, GeckoView sets the `geckoRole` extra).
+ *
+ * Extras come from another process and may fail to unparcel, in which case the node is treated as
+ * a frame container.
  */
 private val AccessibilityNodeInfo.isNestedFrameContainer: Boolean
-    get() {
+    get() = runCatching {
         val extras = this.extras
         val chromeRole = extras.getCharSequence(EXTRAS_KEY_CHROME_ROLE)?.toString()
         val geckoRole = extras.getCharSequence(EXTRAS_KEY_GECKO_ROLE)?.toString()
-        return chromeRole in NESTED_FRAME_CHROME_ROLES || geckoRole in NESTED_FRAME_GECKO_ROLES
+        chromeRole in NESTED_FRAME_CHROME_ROLES || geckoRole in NESTED_FRAME_GECKO_ROLES
     }
+        .getOrDefault(defaultValue = true)
 
 /**
  * Fills the [AccessibilityNodeInfo] text field with the [value] provided.
