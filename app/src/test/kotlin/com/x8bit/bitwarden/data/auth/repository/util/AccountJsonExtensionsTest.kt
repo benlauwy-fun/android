@@ -38,6 +38,21 @@ class AccountJsonExtensionsTest {
     }
 
     @Test
+    fun `isSameAccountAs should return true when the server URLs differ only by default port`() {
+        assertTrue(
+            ACCOUNT.isSameAccountAs(
+                other = ACCOUNT.copy(
+                    settings = AccountJson.Settings(
+                        environmentUrlData = SELF_HOSTED.copy(
+                            base = "https://VAULT.example.com:443",
+                        ),
+                    ),
+                ),
+            ),
+        )
+    }
+
+    @Test
     fun `isSameAccountAs should return false for a different user ID`() {
         assertFalse(
             ACCOUNT.isSameAccountAs(

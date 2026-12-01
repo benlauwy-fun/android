@@ -8,6 +8,7 @@ import com.bitwarden.network.model.KdfJson
 import com.bitwarden.network.model.KdfTypeJson
 import com.x8bit.bitwarden.data.auth.datasource.disk.model.AccountJson
 import com.x8bit.bitwarden.data.auth.util.KdfParamsConstants
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
  * Convert [AccountJson.Profile] to [Kdf] params for use with Bitwarden SDK.
@@ -58,6 +59,12 @@ fun AccountJson.isSameAccountAs(other: AccountJson): Boolean {
     val otherEnvironment = other.settings.environmentUrlData.toEnvironmentUrlsOrDefault()
     return this.profile.userId == other.profile.userId &&
         this.profile.email.equals(other.profile.email, ignoreCase = true) &&
-        environment.baseIdentityUrl == otherEnvironment.baseIdentityUrl &&
-        environment.baseApiUrl == otherEnvironment.baseApiUrl
+        environment.baseIdentityUrl.isSameUrlAs(otherEnvironment.baseIdentityUrl) &&
+        environment.baseApiUrl.isSameUrlAs(otherEnvironment.baseApiUrl)
 }
+
+private fun String.isSameUrlAs(other: String): Boolean =
+    this.normalizedUrl == other.normalizedUrl
+
+private val String.normalizedUrl: String
+    get() = (this.toHttpUrlOrNull()?.toString() ?: this).trimEnd('/')

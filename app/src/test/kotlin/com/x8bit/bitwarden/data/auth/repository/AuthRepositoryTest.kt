@@ -2101,7 +2101,7 @@ class AuthRepositoryTest {
                 activeUserId = USER_ID_2,
                 accounts = mapOf(
                     USER_ID_2 to ACCOUNT_1.copy(
-                        profile = ACCOUNT_1.profile.copy(userId = USER_ID_2),
+                        profile = ACCOUNT_1.profile.copy(userId = USER_ID_2, email = EMAIL_2),
                     ),
                 ),
             )
