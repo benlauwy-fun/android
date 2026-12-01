@@ -1719,6 +1719,8 @@ internal class AuthRepositoryImpl(
 
         settingsRepository.hasUserLoggedInOrCreatedAccount = true
         authDiskSource.userState = userStateJson
+        // The new account is now active, so its requests must no longer be treated as pending.
+        hasPendingAccountAddition = false
         password?.let {
             // Automatically update kdf to minimums after password unlock and userState update
             kdfManager
@@ -1767,7 +1769,6 @@ internal class AuthRepositoryImpl(
         settingsRepository.setDefaultsIfNecessary(userId = userId)
         settingsRepository.storeUserHasLoggedInValue(userId)
         vaultRepository.syncIfNecessary()
-        hasPendingAccountAddition = false
         LoginResult.Success
     }
 

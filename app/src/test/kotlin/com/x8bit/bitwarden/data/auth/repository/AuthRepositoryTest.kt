@@ -148,6 +148,7 @@ import com.x8bit.bitwarden.data.vault.repository.model.VaultUnlockData
 import com.x8bit.bitwarden.data.vault.repository.model.VaultUnlockResult
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
@@ -2332,6 +2333,13 @@ class AuthRepositoryTest {
             assertEquals(SINGLE_USER_STATE_2, userStateDuringUnlock)
             // The new user must already be saved as the active user when the KDF is updated.
             assertEquals(MULTI_USER_STATE, userStateDuringKdfUpdate)
+            // The pending account addition must be cleared before the KDF update so the new
+            // user's access token is available for the request.
+            coVerifyOrder {
+                userStateManager.hasPendingAccountAddition = false
+                kdfManager.updateKdfToMinimumsIfNeeded(userId = USER_ID_1, password = PASSWORD)
+                vaultRepository.syncIfNecessary()
+            }
             coVerify(exactly = 1) {
                 kdfManager.updateKdfToMinimumsIfNeeded(userId = USER_ID_1, password = PASSWORD)
             }
