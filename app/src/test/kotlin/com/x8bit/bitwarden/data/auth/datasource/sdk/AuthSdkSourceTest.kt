@@ -368,6 +368,28 @@ class AuthSdkSourceTest {
         }
     }
 
+    @Suppress("MaxLineLength")
+    @Test
+    fun `getOrganizationFingerprint should call SDK with the organization ID as fingerprint material`() =
+        runBlocking {
+            val slot = slot<suspend Client.() -> String>()
+            coEvery {
+                sdkClientManager.singleUseClient(block = capture(slot))
+            } coAnswers { slot.captured(client) }
+            val organizationId = "organizationId"
+            val publicKey = "publicKey"
+            val request = FingerprintRequest(
+                fingerprintMaterial = organizationId,
+                publicKey = publicKey,
+            )
+            coEvery { clientPlatform.fingerprint(req = request) } returns "fingerprint"
+
+            val result = authSkdSource.getOrganizationFingerprint(organizationId, publicKey)
+
+            assertEquals("fingerprint".asSuccess(), result)
+            coVerify { clientPlatform.fingerprint(req = request) }
+        }
+
     @Test
     fun `hashPassword should call SDK and return a Result with the correct data`() = runBlocking {
         val slot = slot<suspend Client.() -> String>()

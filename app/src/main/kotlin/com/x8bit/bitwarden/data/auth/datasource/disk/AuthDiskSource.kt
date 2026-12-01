@@ -88,6 +88,18 @@ interface AuthDiskSource : AppIdProvider {
     fun storeIsTdeLoginComplete(userId: String, isTdeLoginComplete: Boolean?)
 
     /**
+     * Retrieves the pinned fingerprint of the public key the user confirmed for the given
+     * [organizationId], if any.
+     */
+    fun getOrganizationPublicKeyFingerprint(organizationId: String): String?
+
+    /**
+     * Stores the pinned [fingerprint] of the public key the user confirmed for the given
+     * [organizationId]. This is not tied to a user and is kept after logout.
+     */
+    fun storeOrganizationPublicKeyFingerprint(organizationId: String, fingerprint: String?)
+
+    /**
      * Retrieves the state indicating that the user has chosen to trust this device.
      *
      * Note: This indicates intent to trust the device, the device may not be trusted yet.

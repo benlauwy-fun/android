@@ -9,6 +9,7 @@ import com.bitwarden.ui.util.asPluralsText
 import com.bitwarden.ui.util.asText
 import com.x8bit.bitwarden.data.auth.repository.AuthRepository
 import com.x8bit.bitwarden.data.auth.repository.model.LogoutReason
+import com.x8bit.bitwarden.data.auth.repository.model.OrganizationTrustDetailsResult
 import com.x8bit.bitwarden.data.auth.repository.model.SetPasswordResult
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -25,6 +26,9 @@ class SetPasswordViewModelTest : BaseViewModelTest() {
     private val authRepository: AuthRepository = mockk {
         every { passwordPolicies } returns emptyList()
         every { ssoOrganizationIdentifier } returns ORGANIZATION_IDENTIFIER
+        coEvery {
+            getOrganizationTrustDetails(organizationIdentifier = ORGANIZATION_IDENTIFIER)
+        } returns TRUSTED_ORGANIZATION_DETAILS
     }
 
     @Test
@@ -228,6 +232,149 @@ class SetPasswordViewModelTest : BaseViewModelTest() {
     }
 
     @Test
+    fun `SubmitClicked with untrusted organization key should display the trust dialog`() =
+        runTest {
+            val password = "TestPassword123"
+            coEvery {
+                authRepository.getOrganizationTrustDetails(ORGANIZATION_IDENTIFIER)
+            } returns TRUSTED_ORGANIZATION_DETAILS.copy(isTrusted = false)
+            val viewModel = createViewModel()
+            viewModel.trySendAction(SetPasswordAction.PasswordInputChanged(password))
+            viewModel.trySendAction(SetPasswordAction.RetypePasswordInputChanged(password))
+
+            viewModel.trySendAction(SetPasswordAction.SubmitClick)
+
+            assertEquals(
+                DEFAULT_STATE.copy(
+                    dialogState = SetPasswordState.DialogState.TrustOrganization(
+                        organizationId = ORGANIZATION_ID,
+                        organizationName = ORGANIZATION_IDENTIFIER,
+                        publicKey = ORGANIZATION_PUBLIC_KEY,
+                        fingerprint = ORGANIZATION_FINGERPRINT,
+                    ),
+                    passwordInput = password,
+                    retypePasswordInput = password,
+                ),
+                viewModel.stateFlow.value,
+            )
+            coVerify(exactly = 0) {
+                authRepository.setPassword(
+                    organizationIdentifier = any(),
+                    password = any(),
+                    passwordHint = any(),
+                )
+            }
+        }
+
+    @Suppress("MaxLineLength")
+    @Test
+    fun `SubmitClicked with untrusted organization key and no account recovery sets password`() =
+        runTest {
+            val password = "TestPassword123"
+            coEvery {
+                authRepository.getOrganizationTrustDetails(ORGANIZATION_IDENTIFIER)
+            } returns TRUSTED_ORGANIZATION_DETAILS.copy(
+                isTrusted = false,
+                isResetPasswordEnabled = false,
+            )
+            coEvery {
+                authRepository.setPassword(
+                    organizationIdentifier = ORGANIZATION_IDENTIFIER,
+                    password = password,
+                    passwordHint = "",
+                )
+            } returns SetPasswordResult.Success
+            val viewModel = createViewModel()
+            viewModel.trySendAction(SetPasswordAction.PasswordInputChanged(password))
+            viewModel.trySendAction(SetPasswordAction.RetypePasswordInputChanged(password))
+
+            viewModel.trySendAction(SetPasswordAction.SubmitClick)
+
+            coVerify(exactly = 1) {
+                authRepository.setPassword(
+                    organizationIdentifier = ORGANIZATION_IDENTIFIER,
+                    password = password,
+                    passwordHint = "",
+                )
+            }
+        }
+
+    @Test
+    fun `SubmitClicked with changed organization key should display the error dialog`() =
+        runTest {
+            val password = "TestPassword123"
+            coEvery {
+                authRepository.getOrganizationTrustDetails(ORGANIZATION_IDENTIFIER)
+            } returns OrganizationTrustDetailsResult.KeyMismatch
+            val viewModel = createViewModel()
+            viewModel.trySendAction(SetPasswordAction.PasswordInputChanged(password))
+            viewModel.trySendAction(SetPasswordAction.RetypePasswordInputChanged(password))
+
+            viewModel.trySendAction(SetPasswordAction.SubmitClick)
+
+            assertEquals(
+                DEFAULT_STATE.copy(
+                    dialogState = SetPasswordState.DialogState.Error(
+                        title = BitwardenString.an_error_has_occurred.asText(),
+                        message = BitwardenString
+                            .this_organizations_key_has_changed_since_you_confirmed_it
+                            .asText(),
+                    ),
+                    passwordInput = password,
+                    retypePasswordInput = password,
+                ),
+                viewModel.stateFlow.value,
+            )
+            coVerify(exactly = 0) {
+                authRepository.setPassword(
+                    organizationIdentifier = any(),
+                    password = any(),
+                    passwordHint = any(),
+                )
+            }
+        }
+
+    @Test
+    fun `TrustOrganizationClick should pin the key and set the password`() = runTest {
+        val password = "TestPassword123"
+        every {
+            authRepository.trustOrganizationPublicKey(
+                organizationId = ORGANIZATION_ID,
+                publicKey = ORGANIZATION_PUBLIC_KEY,
+            )
+        } just runs
+        coEvery {
+            authRepository.setPassword(
+                organizationIdentifier = ORGANIZATION_IDENTIFIER,
+                password = password,
+                passwordHint = "",
+            )
+        } returns SetPasswordResult.Success
+        val viewModel = createViewModel()
+        viewModel.trySendAction(SetPasswordAction.PasswordInputChanged(password))
+        viewModel.trySendAction(SetPasswordAction.RetypePasswordInputChanged(password))
+
+        viewModel.trySendAction(
+            SetPasswordAction.TrustOrganizationClick(
+                organizationId = ORGANIZATION_ID,
+                publicKey = ORGANIZATION_PUBLIC_KEY,
+            ),
+        )
+
+        coVerify(exactly = 1) {
+            authRepository.trustOrganizationPublicKey(
+                organizationId = ORGANIZATION_ID,
+                publicKey = ORGANIZATION_PUBLIC_KEY,
+            )
+            authRepository.setPassword(
+                organizationIdentifier = ORGANIZATION_IDENTIFIER,
+                password = password,
+                passwordHint = "",
+            )
+        }
+    }
+
+    @Test
     fun `PasswordInputChanged should update the password input in the state`() = runTest {
         val viewModel = createViewModel()
         viewModel.trySendAction(SetPasswordAction.PasswordInputChanged("TestPassword123"))
@@ -285,4 +432,15 @@ private val DEFAULT_STATE = SetPasswordState(
     passwordInput = "",
     retypePasswordInput = "",
     passwordHintInput = "",
+)
+
+private const val ORGANIZATION_ID: String = "orgId"
+private const val ORGANIZATION_PUBLIC_KEY: String = "orgPublicKey"
+private const val ORGANIZATION_FINGERPRINT: String = "fingerprint-phrase"
+private val TRUSTED_ORGANIZATION_DETAILS = OrganizationTrustDetailsResult.Success(
+    organizationId = ORGANIZATION_ID,
+    publicKey = ORGANIZATION_PUBLIC_KEY,
+    fingerprint = ORGANIZATION_FINGERPRINT,
+    isResetPasswordEnabled = true,
+    isTrusted = true,
 )

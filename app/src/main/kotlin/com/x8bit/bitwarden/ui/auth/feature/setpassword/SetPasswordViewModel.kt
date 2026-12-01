@@ -11,6 +11,7 @@ import com.bitwarden.ui.util.asPluralsText
 import com.bitwarden.ui.util.asText
 import com.x8bit.bitwarden.data.auth.repository.AuthRepository
 import com.x8bit.bitwarden.data.auth.repository.model.LogoutReason
+import com.x8bit.bitwarden.data.auth.repository.model.OrganizationTrustDetailsResult
 import com.x8bit.bitwarden.data.auth.repository.model.SetPasswordResult
 import com.x8bit.bitwarden.ui.auth.feature.resetpassword.util.toDisplayLabels
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -53,6 +54,7 @@ class SetPasswordViewModel @Inject constructor(
             SetPasswordAction.CancelClick -> handleCancelClick()
             SetPasswordAction.SubmitClick -> handleSubmitClicked()
             SetPasswordAction.DialogDismiss -> handleDialogDismiss()
+            is SetPasswordAction.TrustOrganizationClick -> handleTrustOrganizationClick(action)
 
             is SetPasswordAction.PasswordInputChanged -> handlePasswordInputChanged(action)
 
@@ -66,6 +68,10 @@ class SetPasswordViewModel @Inject constructor(
 
             is SetPasswordAction.Internal.ReceiveSetPasswordResult -> {
                 handleReceiveSetPasswordResult(action)
+            }
+
+            is SetPasswordAction.Internal.ReceiveOrganizationTrustDetailsResult -> {
+                handleReceiveOrganizationTrustDetailsResult(action)
             }
 
             is SetPasswordAction.Internal.ReceiveValidatePasswordAgainstPoliciesResult -> {
@@ -230,10 +236,85 @@ class SetPasswordViewModel @Inject constructor(
     }
 
     /**
-     * A helper function to launch the set password request.
+     * Pin the organization key the user confirmed, then set the password.
+     */
+    private fun handleTrustOrganizationClick(action: SetPasswordAction.TrustOrganizationClick) {
+        authRepository.trustOrganizationPublicKey(
+            organizationId = action.organizationId,
+            publicKey = action.publicKey,
+        )
+        submitPassword()
+    }
+
+    /**
+     * Ask the user to confirm the organization key if they will be enrolled in account
+     * recovery and have not confirmed it yet, otherwise set the password.
+     */
+    private fun handleReceiveOrganizationTrustDetailsResult(
+        action: SetPasswordAction.Internal.ReceiveOrganizationTrustDetailsResult,
+    ) {
+        when (val result = action.result) {
+            is OrganizationTrustDetailsResult.Error -> {
+                mutableStateFlow.update {
+                    it.copy(
+                        dialogState = SetPasswordState.DialogState.Error(
+                            title = BitwardenString.an_error_has_occurred.asText(),
+                            message = BitwardenString.generic_error_message.asText(),
+                            error = result.error,
+                        ),
+                    )
+                }
+            }
+
+            OrganizationTrustDetailsResult.KeyMismatch -> {
+                mutableStateFlow.update {
+                    it.copy(
+                        dialogState = SetPasswordState.DialogState.Error(
+                            title = BitwardenString.an_error_has_occurred.asText(),
+                            message = BitwardenString
+                                .this_organizations_key_has_changed_since_you_confirmed_it
+                                .asText(),
+                        ),
+                    )
+                }
+            }
+
+            is OrganizationTrustDetailsResult.Success -> {
+                if (result.isTrusted || !result.isResetPasswordEnabled) {
+                    submitPassword()
+                } else {
+                    mutableStateFlow.update {
+                        it.copy(
+                            dialogState = SetPasswordState.DialogState.TrustOrganization(
+                                organizationId = result.organizationId,
+                                organizationName = state.organizationIdentifier,
+                                publicKey = result.publicKey,
+                                fingerprint = result.fingerprint,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * A helper function to get the organization trust details before setting the password.
      */
     private fun setPassword() {
-        // Show the loading dialog.
+        showUpdatingPasswordDialog()
+        viewModelScope.launch {
+            sendAction(
+                SetPasswordAction.Internal.ReceiveOrganizationTrustDetailsResult(
+                    result = authRepository.getOrganizationTrustDetails(
+                        organizationIdentifier = state.organizationIdentifier,
+                    ),
+                ),
+            )
+        }
+    }
+
+    private fun showUpdatingPasswordDialog() {
         mutableStateFlow.update {
             it.copy(
                 dialogState = SetPasswordState.DialogState.Loading(
@@ -241,6 +322,13 @@ class SetPasswordViewModel @Inject constructor(
                 ),
             )
         }
+    }
+
+    /**
+     * A helper function to launch the set password request.
+     */
+    private fun submitPassword() {
+        showUpdatingPasswordDialog()
         viewModelScope.launch {
             sendAction(
                 SetPasswordAction.Internal.ReceiveSetPasswordResult(
@@ -289,6 +377,18 @@ data class SetPasswordState(
         data class Loading(
             val message: Text,
         ) : DialogState()
+
+        /**
+         * Asks the user to confirm the organization [publicKey] by its [fingerprint] before
+         * they are enrolled in account recovery.
+         */
+        @Parcelize
+        data class TrustOrganization(
+            val organizationId: String,
+            val organizationName: String,
+            val publicKey: String,
+            val fingerprint: String,
+        ) : DialogState()
     }
 }
 
@@ -317,6 +417,15 @@ sealed class SetPasswordAction {
     data object DialogDismiss : SetPasswordAction()
 
     /**
+     * Indicates that the user trusts the organization [publicKey] with the given
+     * [organizationId].
+     */
+    data class TrustOrganizationClick(
+        val organizationId: String,
+        val publicKey: String,
+    ) : SetPasswordAction()
+
+    /**
      * Indicates that the master password input has changed.
      */
     data class PasswordInputChanged(val input: String) : SetPasswordAction()
@@ -340,6 +449,13 @@ sealed class SetPasswordAction {
          */
         data class ReceiveSetPasswordResult(
             val result: SetPasswordResult,
+        ) : Internal()
+
+        /**
+         * Indicates that the organization trust details have been received.
+         */
+        data class ReceiveOrganizationTrustDetailsResult(
+            val result: OrganizationTrustDetailsResult,
         ) : Internal()
 
         /**

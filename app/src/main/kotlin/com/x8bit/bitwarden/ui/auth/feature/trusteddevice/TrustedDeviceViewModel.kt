@@ -11,6 +11,7 @@ import com.x8bit.bitwarden.data.auth.repository.AuthRepository
 import com.x8bit.bitwarden.data.auth.repository.model.AuthState
 import com.x8bit.bitwarden.data.auth.repository.model.LogoutReason
 import com.x8bit.bitwarden.data.auth.repository.model.NewSsoUserResult
+import com.x8bit.bitwarden.data.auth.repository.model.OrganizationTrustDetailsResult
 import com.x8bit.bitwarden.data.platform.repository.EnvironmentRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.update
@@ -60,6 +61,7 @@ class TrustedDeviceViewModel @Inject constructor(
             TrustedDeviceAction.DismissDialog -> handleDismissDialog()
             is TrustedDeviceAction.RememberToggle -> handleRememberToggle(action)
             TrustedDeviceAction.ContinueClick -> handleContinueClick()
+            is TrustedDeviceAction.TrustOrganizationClick -> handleTrustOrganizationClick(action)
             TrustedDeviceAction.ApproveWithAdminClick -> handleApproveWithAdminClick()
             TrustedDeviceAction.ApproveWithDeviceClick -> handleApproveWithDeviceClick()
             TrustedDeviceAction.ApproveWithPasswordClick -> handleApproveWithPasswordClick()
@@ -72,6 +74,10 @@ class TrustedDeviceViewModel @Inject constructor(
         when (action) {
             is TrustedDeviceAction.Internal.ReceiveNewSsoUserResult -> {
                 handleReceiveNewSsoUserResult(action)
+            }
+
+            is TrustedDeviceAction.Internal.ReceiveOrganizationTrustDetailsResult -> {
+                handleReceiveOrganizationTrustDetailsResult(action)
             }
         }
     }
@@ -99,6 +105,55 @@ class TrustedDeviceViewModel @Inject constructor(
         }
     }
 
+    private fun handleReceiveOrganizationTrustDetailsResult(
+        action: TrustedDeviceAction.Internal.ReceiveOrganizationTrustDetailsResult,
+    ) {
+        when (val result = action.result) {
+            is OrganizationTrustDetailsResult.Error -> {
+                mutableStateFlow.update {
+                    it.copy(
+                        dialogState = TrustedDeviceState.DialogState.Error(
+                            title = BitwardenString.an_error_has_occurred.asText(),
+                            message = BitwardenString.generic_error_message.asText(),
+                            error = result.error,
+                        ),
+                    )
+                }
+            }
+
+            OrganizationTrustDetailsResult.KeyMismatch -> {
+                mutableStateFlow.update {
+                    it.copy(
+                        dialogState = TrustedDeviceState.DialogState.Error(
+                            title = BitwardenString.an_error_has_occurred.asText(),
+                            message = BitwardenString
+                                .this_organizations_key_has_changed_since_you_confirmed_it
+                                .asText(),
+                            error = null,
+                        ),
+                    )
+                }
+            }
+
+            is OrganizationTrustDetailsResult.Success -> {
+                if (result.isTrusted) {
+                    createNewSsoUser()
+                } else {
+                    mutableStateFlow.update {
+                        it.copy(
+                            dialogState = TrustedDeviceState.DialogState.TrustOrganization(
+                                organizationId = result.organizationId,
+                                organizationName = action.organizationIdentifier,
+                                publicKey = result.publicKey,
+                                fingerprint = result.fingerprint,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     private fun handleBackClick() {
         authRepository.logout(reason = LogoutReason.Click(source = "TrustedDeviceViewModel"))
     }
@@ -120,6 +175,41 @@ class TrustedDeviceViewModel @Inject constructor(
             )
         }
         authRepository.shouldTrustDevice = state.isRemembered
+        val organizationIdentifier = authRepository.rememberedOrgIdentifier
+        if (organizationIdentifier == null) {
+            // The repository reports the missing organization identifier as an error.
+            createNewSsoUser()
+            return
+        }
+        viewModelScope.launch {
+            val result = authRepository.getOrganizationTrustDetails(
+                organizationIdentifier = organizationIdentifier,
+            )
+            sendAction(
+                TrustedDeviceAction.Internal.ReceiveOrganizationTrustDetailsResult(
+                    organizationIdentifier = organizationIdentifier,
+                    result = result,
+                ),
+            )
+        }
+    }
+
+    private fun handleTrustOrganizationClick(action: TrustedDeviceAction.TrustOrganizationClick) {
+        authRepository.trustOrganizationPublicKey(
+            organizationId = action.organizationId,
+            publicKey = action.publicKey,
+        )
+        createNewSsoUser()
+    }
+
+    private fun createNewSsoUser() {
+        mutableStateFlow.update {
+            it.copy(
+                dialogState = TrustedDeviceState.DialogState.Loading(
+                    BitwardenString.loading.asText(),
+                ),
+            )
+        }
         viewModelScope.launch {
             val result = authRepository.createNewSsoUser()
             sendAction(TrustedDeviceAction.Internal.ReceiveNewSsoUserResult(result))
@@ -181,6 +271,18 @@ data class TrustedDeviceState(
         data class Loading(
             val message: Text,
         ) : DialogState()
+
+        /**
+         * Asks the user to confirm the organization [publicKey] by its [fingerprint] before
+         * their vault key is encrypted to it.
+         */
+        @Parcelize
+        data class TrustOrganization(
+            val organizationId: String,
+            val organizationName: String,
+            val publicKey: String,
+            val fingerprint: String,
+        ) : DialogState()
     }
 }
 
@@ -237,6 +339,14 @@ sealed class TrustedDeviceAction {
     data object ContinueClick : TrustedDeviceAction()
 
     /**
+     * User confirmed they trust the organization [publicKey] with the given [organizationId].
+     */
+    data class TrustOrganizationClick(
+        val organizationId: String,
+        val publicKey: String,
+    ) : TrustedDeviceAction()
+
+    /**
      * User clicked the "Approve with my other device" button.
      */
     data object ApproveWithDeviceClick : TrustedDeviceAction()
@@ -265,6 +375,14 @@ sealed class TrustedDeviceAction {
          */
         data class ReceiveNewSsoUserResult(
             val result: NewSsoUserResult,
+        ) : Internal()
+
+        /**
+         * Indicates the organization trust details have been received.
+         */
+        data class ReceiveOrganizationTrustDetailsResult(
+            val organizationIdentifier: String,
+            val result: OrganizationTrustDetailsResult,
         ) : Internal()
     }
 }

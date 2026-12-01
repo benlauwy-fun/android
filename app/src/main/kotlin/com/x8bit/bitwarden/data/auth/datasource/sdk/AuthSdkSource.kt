@@ -90,6 +90,14 @@ interface AuthSdkSource {
     ): Result<String>
 
     /**
+     * Gets the fingerprint phrase for this [organizationId] and organization [publicKey].
+     */
+    suspend fun getOrganizationFingerprint(
+        organizationId: String,
+        publicKey: String,
+    ): Result<String>
+
+    /**
      * Creates a hashed password provided the given [salt], [password], [kdf], and [purpose].
      */
     suspend fun hashPassword(

@@ -51,6 +51,7 @@ private const val ENCRYPTED_PIN_KEY = "protectedPin"
 private const val PIN_LENGTH_KEY = "pinLength"
 private const val ORGANIZATIONS_KEY = "organizations"
 private const val ORGANIZATION_KEYS_KEY = "encOrgKeys"
+private const val ORGANIZATION_PUBLIC_KEY_FINGERPRINT_KEY = "organizationPublicKeyFingerprint"
 private const val TWO_FACTOR_TOKEN_KEY = "twoFactorToken"
 private const val MASTER_PASSWORD_HASH_KEY = "keyHash"
 private const val POLICIES_KEY = "policies"
@@ -250,6 +251,19 @@ class AuthDiskSourceImpl(
 
     override fun storeIsTdeLoginComplete(userId: String, isTdeLoginComplete: Boolean?) {
         putBoolean(TDE_LOGIN_COMPLETE.appendIdentifier(userId), isTdeLoginComplete)
+    }
+
+    override fun getOrganizationPublicKeyFingerprint(organizationId: String): String? =
+        getString(key = ORGANIZATION_PUBLIC_KEY_FINGERPRINT_KEY.appendIdentifier(organizationId))
+
+    override fun storeOrganizationPublicKeyFingerprint(
+        organizationId: String,
+        fingerprint: String?,
+    ) {
+        putString(
+            key = ORGANIZATION_PUBLIC_KEY_FINGERPRINT_KEY.appendIdentifier(organizationId),
+            value = fingerprint,
+        )
     }
 
     override fun getShouldTrustDevice(

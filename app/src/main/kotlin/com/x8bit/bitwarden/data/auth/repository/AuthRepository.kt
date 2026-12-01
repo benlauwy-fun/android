@@ -16,6 +16,7 @@ import com.x8bit.bitwarden.data.auth.repository.model.KnownDeviceResult
 import com.x8bit.bitwarden.data.auth.repository.model.LoginResult
 import com.x8bit.bitwarden.data.auth.repository.model.LogoutReason
 import com.x8bit.bitwarden.data.auth.repository.model.NewSsoUserResult
+import com.x8bit.bitwarden.data.auth.repository.model.OrganizationTrustDetailsResult
 import com.x8bit.bitwarden.data.auth.repository.model.PasswordHintResult
 import com.x8bit.bitwarden.data.auth.repository.model.PrevalidateSsoResult
 import com.x8bit.bitwarden.data.auth.repository.model.RegisterResult
@@ -132,6 +133,21 @@ interface AuthRepository :
      * upon success.
      */
     suspend fun deleteAccountWithOneTimePassword(oneTimePassword: String): DeleteAccountResult
+
+    /**
+     * Gets the organization public key and its fingerprint phrase for the organization with the
+     * given SSO [organizationIdentifier], so the user can confirm it before their vault key is
+     * encrypted to it.
+     */
+    suspend fun getOrganizationTrustDetails(
+        organizationIdentifier: String,
+    ): OrganizationTrustDetailsResult
+
+    /**
+     * Pins the [publicKey] the user confirmed for the organization with the given
+     * [organizationId]. An existing pin is never replaced.
+     */
+    fun trustOrganizationPublicKey(organizationId: String, publicKey: String)
 
     /**
      * Attempt to create a new user via SSO and log them into their account. Upon success the new

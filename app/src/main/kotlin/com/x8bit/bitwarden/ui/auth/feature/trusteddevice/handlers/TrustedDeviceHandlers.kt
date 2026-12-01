@@ -12,6 +12,7 @@ data class TrustedDeviceHandlers(
     val onDismissDialog: () -> Unit,
     val onRememberToggle: (Boolean) -> Unit,
     val onContinueClick: () -> Unit,
+    val onTrustOrganizationClick: (organizationId: String, publicKey: String) -> Unit,
     val onApproveWithDeviceClick: () -> Unit,
     val onApproveWithAdminClick: () -> Unit,
     val onApproveWithPasswordClick: () -> Unit,
@@ -31,6 +32,14 @@ data class TrustedDeviceHandlers(
                     viewModel.trySendAction(TrustedDeviceAction.RememberToggle(it))
                 },
                 onContinueClick = { viewModel.trySendAction(TrustedDeviceAction.ContinueClick) },
+                onTrustOrganizationClick = { organizationId, publicKey ->
+                    viewModel.trySendAction(
+                        TrustedDeviceAction.TrustOrganizationClick(
+                            organizationId = organizationId,
+                            publicKey = publicKey,
+                        ),
+                    )
+                },
                 onApproveWithDeviceClick = {
                     viewModel.trySendAction(TrustedDeviceAction.ApproveWithDeviceClick)
                 },

@@ -30,6 +30,7 @@ import com.bitwarden.ui.platform.components.button.BitwardenTextButton
 import com.bitwarden.ui.platform.components.card.BitwardenInfoCalloutCard
 import com.bitwarden.ui.platform.components.dialog.BitwardenBasicDialog
 import com.bitwarden.ui.platform.components.dialog.BitwardenLoadingDialog
+import com.bitwarden.ui.platform.components.dialog.BitwardenTwoButtonDialog
 import com.bitwarden.ui.platform.components.field.BitwardenPasswordField
 import com.bitwarden.ui.platform.components.field.BitwardenTextField
 import com.bitwarden.ui.platform.components.model.CardStyle
@@ -49,6 +50,14 @@ fun SetPasswordScreen(
     SetPasswordDialogs(
         dialogState = state.dialogState,
         onDismissRequest = { viewModel.trySendAction(SetPasswordAction.DialogDismiss) },
+        onTrustOrganizationClick = { organizationId, publicKey ->
+            viewModel.trySendAction(
+                SetPasswordAction.TrustOrganizationClick(
+                    organizationId = organizationId,
+                    publicKey = publicKey,
+                ),
+            )
+        },
     )
 
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(rememberTopAppBarState())
@@ -178,6 +187,7 @@ private fun SetPasswordScreenContent(
 private fun SetPasswordDialogs(
     dialogState: SetPasswordState.DialogState?,
     onDismissRequest: () -> Unit,
+    onTrustOrganizationClick: (organizationId: String, publicKey: String) -> Unit,
 ) {
     when (dialogState) {
         is SetPasswordState.DialogState.Error -> {
@@ -191,6 +201,24 @@ private fun SetPasswordDialogs(
 
         is SetPasswordState.DialogState.Loading -> {
             BitwardenLoadingDialog(text = dialogState.message())
+        }
+
+        is SetPasswordState.DialogState.TrustOrganization -> {
+            BitwardenTwoButtonDialog(
+                title = stringResource(id = BitwardenString.trust_organization),
+                message = stringResource(
+                    id = BitwardenString.this_organization_will_enroll_you_in_account_recovery_x_y,
+                    dialogState.organizationName,
+                    dialogState.fingerprint,
+                ),
+                confirmButtonText = stringResource(id = BitwardenString.trust_organization),
+                dismissButtonText = stringResource(id = BitwardenString.cancel),
+                onConfirmClick = {
+                    onTrustOrganizationClick(dialogState.organizationId, dialogState.publicKey)
+                },
+                onDismissClick = onDismissRequest,
+                onDismissRequest = onDismissRequest,
+            )
         }
 
         null -> Unit
