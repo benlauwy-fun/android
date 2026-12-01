@@ -336,6 +336,34 @@ class SetPasswordViewModelTest : BaseViewModelTest() {
         }
 
     @Test
+    fun `SubmitClicked when organization trust details fail sets password`() = runTest {
+        val password = "TestPassword123"
+        coEvery {
+            authRepository.getOrganizationTrustDetails(ORGANIZATION_IDENTIFIER)
+        } returns OrganizationTrustDetailsResult.Error(error = Throwable("Fail"))
+        coEvery {
+            authRepository.setPassword(
+                organizationIdentifier = ORGANIZATION_IDENTIFIER,
+                password = password,
+                passwordHint = "",
+            )
+        } returns SetPasswordResult.Success
+        val viewModel = createViewModel()
+        viewModel.trySendAction(SetPasswordAction.PasswordInputChanged(password))
+        viewModel.trySendAction(SetPasswordAction.RetypePasswordInputChanged(password))
+
+        viewModel.trySendAction(SetPasswordAction.SubmitClick)
+
+        coVerify(exactly = 1) {
+            authRepository.setPassword(
+                organizationIdentifier = ORGANIZATION_IDENTIFIER,
+                password = password,
+                passwordHint = "",
+            )
+        }
+    }
+
+    @Test
     fun `SubmitClicked with changed organization key and no account recovery sets password`() =
         runTest {
             val password = "TestPassword123"

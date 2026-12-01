@@ -255,17 +255,9 @@ class SetPasswordViewModel @Inject constructor(
         action: SetPasswordAction.Internal.ReceiveOrganizationTrustDetailsResult,
     ) {
         when (val result = action.result) {
-            is OrganizationTrustDetailsResult.Error -> {
-                mutableStateFlow.update {
-                    it.copy(
-                        dialogState = SetPasswordState.DialogState.Error(
-                            title = BitwardenString.an_error_has_occurred.asText(),
-                            message = BitwardenString.generic_error_message.asText(),
-                            error = result.error,
-                        ),
-                    )
-                }
-            }
+            // The repository refuses to enroll with an unconfirmed key, so the password can
+            // still be set when the organization key is unavailable.
+            is OrganizationTrustDetailsResult.Error -> submitPassword()
 
             is OrganizationTrustDetailsResult.KeyMismatch -> {
                 if (!result.isResetPasswordEnabled) {
