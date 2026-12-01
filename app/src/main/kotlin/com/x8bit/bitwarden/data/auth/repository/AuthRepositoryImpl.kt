@@ -100,6 +100,7 @@ import com.x8bit.bitwarden.data.auth.repository.util.CookieCallbackResult
 import com.x8bit.bitwarden.data.auth.repository.util.DuoCallbackTokenResult
 import com.x8bit.bitwarden.data.auth.repository.util.SsoCallbackResult
 import com.x8bit.bitwarden.data.auth.repository.util.WebAuthResult
+import com.x8bit.bitwarden.data.auth.repository.util.isSameAccountAs
 import com.x8bit.bitwarden.data.auth.repository.util.toAccountCryptographicState
 import com.x8bit.bitwarden.data.auth.repository.util.toDeviceInfo
 import com.x8bit.bitwarden.data.auth.repository.util.toKdfRequestModel
@@ -112,6 +113,7 @@ import com.x8bit.bitwarden.data.auth.util.KdfParamsConstants.DEFAULT_PBKDF2_ITER
 import com.x8bit.bitwarden.data.auth.util.YubiKeyResult
 import com.x8bit.bitwarden.data.auth.util.toSdkParams
 import com.x8bit.bitwarden.data.platform.datasource.disk.SettingsDiskSource
+import com.x8bit.bitwarden.data.platform.error.AccountConflictException
 import com.x8bit.bitwarden.data.platform.error.NoActiveUserException
 import com.x8bit.bitwarden.data.platform.manager.BiometricsEncryptionManager
 import com.x8bit.bitwarden.data.platform.manager.FeatureFlagManager
@@ -1643,8 +1645,9 @@ internal class AuthRepositoryImpl(
         userConfirmedKeyConnector: Boolean,
     ): LoginResult = userStateManager.userStateTransaction {
         val passwordPolicyInfo = loginResponse.masterPasswordPolicyOptions?.toPolicyInformation()
+        val previousUserState = authDiskSource.userState
         val userStateJson = loginResponse.toUserState(
-            previousUserState = authDiskSource.userState,
+            previousUserState = previousUserState,
             environmentUrlData = environmentRepository.environment.environmentUrlData,
             passwordPassesPolicy = if (password != null && passwordPolicyInfo != null) {
                 passwordPassesPolicy(password = password, policyInfo = passwordPolicyInfo)
@@ -1654,6 +1657,14 @@ internal class AuthRepositoryImpl(
         )
         val profile = userStateJson.activeAccount.profile
         val userId = profile.userId
+        previousUserState?.accounts?.get(userId)?.let { existingAccount ->
+            // The user ID comes from an unverified token, so never let a login replace an account
+            // from another server or email, and never let keys from an earlier session serve it.
+            if (!existingAccount.isSameAccountAs(other = userStateJson.activeAccount)) {
+                return@userStateTransaction LoginResult.Error(error = AccountConflictException())
+            }
+            vaultRepository.lockVault(userId = userId, isUserInitiated = false)
+        }
         authDiskSource.storeAccountTokens(
             userId = userId,
             accountTokens = AccountTokensJson(

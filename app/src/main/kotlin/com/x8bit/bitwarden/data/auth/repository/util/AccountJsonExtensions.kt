@@ -1,6 +1,9 @@
 package com.x8bit.bitwarden.data.auth.repository.util
 
 import com.bitwarden.crypto.Kdf
+import com.bitwarden.data.repository.util.baseApiUrl
+import com.bitwarden.data.repository.util.baseIdentityUrl
+import com.bitwarden.data.repository.util.toEnvironmentUrlsOrDefault
 import com.bitwarden.network.model.KdfJson
 import com.bitwarden.network.model.KdfTypeJson
 import com.x8bit.bitwarden.data.auth.datasource.disk.model.AccountJson
@@ -45,3 +48,16 @@ fun AccountJson.Profile.toKdfRequestModel(): KdfJson =
             parallelism = this.kdfParallelism,
         )
     }
+
+/**
+ * Returns `true` if this [AccountJson] and [other] have the same user ID and email and belong to
+ * the same server.
+ */
+fun AccountJson.isSameAccountAs(other: AccountJson): Boolean {
+    val environment = this.settings.environmentUrlData.toEnvironmentUrlsOrDefault()
+    val otherEnvironment = other.settings.environmentUrlData.toEnvironmentUrlsOrDefault()
+    return this.profile.userId == other.profile.userId &&
+        this.profile.email.equals(other.profile.email, ignoreCase = true) &&
+        environment.baseIdentityUrl == otherEnvironment.baseIdentityUrl &&
+        environment.baseApiUrl == otherEnvironment.baseApiUrl
+}
