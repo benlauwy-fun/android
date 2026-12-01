@@ -32,7 +32,7 @@ class RemovePasswordViewModel @Inject constructor(
         val org = authRepository.userStateFlow.value
             ?.activeAccount
             ?.organizations
-            ?.firstOrNull { it.isKeyConnectorEnabled }
+            ?.firstOrNull { it.requiresKeyConnectorMigration }
 
         RemovePasswordState(
             input = "",
@@ -45,6 +45,7 @@ class RemovePasswordViewModel @Inject constructor(
             domainName = org?.keyConnectorUrl?.asText(),
             dialogState = null,
             organizationId = org?.id.orNullIfBlank(),
+            keyConnectorUrl = org?.keyConnectorUrl.orNullIfBlank(),
         )
     },
 ) {
@@ -92,6 +93,19 @@ class RemovePasswordViewModel @Inject constructor(
             }
             return
         }
+        val organizationId = state.organizationId
+        val keyConnectorUrl = state.keyConnectorUrl
+        if (organizationId == null || keyConnectorUrl == null) {
+            mutableStateFlow.update {
+                it.copy(
+                    dialogState = RemovePasswordState.DialogState.Error(
+                        title = BitwardenString.an_error_has_occurred.asText(),
+                        message = BitwardenString.generic_error_message.asText(),
+                    ),
+                )
+            }
+            return
+        }
         mutableStateFlow.update {
             it.copy(
                 dialogState = RemovePasswordState.DialogState.Loading(
@@ -100,7 +114,11 @@ class RemovePasswordViewModel @Inject constructor(
             )
         }
         viewModelScope.launch {
-            val result = authRepository.removePassword(masterPassword = state.input)
+            val result = authRepository.removePassword(
+                masterPassword = state.input,
+                organizationId = organizationId,
+                keyConnectorUrl = keyConnectorUrl,
+            )
             sendAction(RemovePasswordAction.Internal.ReceiveRemovePasswordResult(result))
         }
     }
@@ -208,6 +226,7 @@ data class RemovePasswordState(
     val domainName: Text?,
     val dialogState: DialogState?,
     val organizationId: String?,
+    val keyConnectorUrl: String?,
 ) : Parcelable {
     /**
      * Represents the current state of any dialogs on the screen.

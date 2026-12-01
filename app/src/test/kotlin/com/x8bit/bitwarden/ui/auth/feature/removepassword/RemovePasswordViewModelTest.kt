@@ -55,7 +55,11 @@ class RemovePasswordViewModelTest : BaseViewModelTest() {
         val initialState = DEFAULT_STATE.copy(input = password)
         val viewModel = createViewModel(state = initialState)
         coEvery {
-            authRepository.removePassword(masterPassword = password)
+            authRepository.removePassword(
+                masterPassword = password,
+                organizationId = "mockId-1",
+                keyConnectorUrl = KEY_CONNECTOR_URL,
+            )
         } returns RemovePasswordResult.Error(error = error)
 
         viewModel.stateFlow.test {
@@ -90,7 +94,11 @@ class RemovePasswordViewModelTest : BaseViewModelTest() {
             val initialState = DEFAULT_STATE.copy(input = password)
             val viewModel = createViewModel(state = initialState)
             coEvery {
-                authRepository.removePassword(masterPassword = password)
+                authRepository.removePassword(
+                masterPassword = password,
+                organizationId = "mockId-1",
+                keyConnectorUrl = KEY_CONNECTOR_URL,
+            )
             } returns RemovePasswordResult.WrongPasswordError
 
             viewModel.stateFlow.test {
@@ -122,7 +130,11 @@ class RemovePasswordViewModelTest : BaseViewModelTest() {
         val initialState = DEFAULT_STATE.copy(input = password)
         val viewModel = createViewModel(state = initialState)
         coEvery {
-            authRepository.removePassword(masterPassword = password)
+            authRepository.removePassword(
+                masterPassword = password,
+                organizationId = "mockId-1",
+                keyConnectorUrl = KEY_CONNECTOR_URL,
+            )
         } returns RemovePasswordResult.Success
 
         viewModel.stateFlow.test {
@@ -141,12 +153,93 @@ class RemovePasswordViewModelTest : BaseViewModelTest() {
     }
 
     @Test
+    fun `initial state should skip key connector organizations where the user is an admin`() =
+        runTest {
+            mutableUserStateFlow.value = DEFAULT_USER_STATE.copy(
+                accounts = listOf(
+                    DEFAULT_ACCOUNT.copy(
+                        organizations = listOf(
+                            createMockOrganization(
+                                number = 2,
+                                name = "Admin org",
+                                shouldUseKeyConnector = true,
+                                role = OrganizationType.ADMIN,
+                                keyConnectorUrl = "admin.example.com",
+                            ),
+                            createMockOrganization(
+                                number = 1,
+                                name = ORGANIZATION_NAME,
+                                shouldUseKeyConnector = true,
+                                role = OrganizationType.USER,
+                                keyConnectorUrl = KEY_CONNECTOR_URL,
+                            ),
+                        ),
+                    ),
+                ),
+            )
+            val password = "123"
+            coEvery {
+                authRepository.removePassword(
+                    masterPassword = password,
+                    organizationId = "mockId-1",
+                    keyConnectorUrl = KEY_CONNECTOR_URL,
+                )
+            } returns RemovePasswordResult.Success
+            val viewModel = createViewModel()
+
+            assertEquals(DEFAULT_STATE, viewModel.stateFlow.value)
+            viewModel.trySendAction(RemovePasswordAction.InputChanged(input = password))
+            viewModel.trySendAction(RemovePasswordAction.ContinueClick)
+            coVerify(exactly = 1) {
+                authRepository.removePassword(
+                    masterPassword = password,
+                    organizationId = "mockId-1",
+                    keyConnectorUrl = KEY_CONNECTOR_URL,
+                )
+            }
+        }
+
+    @Test
+    fun `ContinueClick without a key connector organization should show error dialog`() {
+        val password = "123"
+        val initialState = DEFAULT_STATE.copy(
+            input = password,
+            organizationId = null,
+            keyConnectorUrl = null,
+        )
+        val viewModel = createViewModel(state = initialState)
+
+        viewModel.trySendAction(RemovePasswordAction.ContinueClick)
+
+        assertEquals(
+            initialState.copy(
+                dialogState = RemovePasswordState.DialogState.Error(
+                    title = BitwardenString.an_error_has_occurred.asText(),
+                    message = BitwardenString.generic_error_message.asText(),
+                ),
+            ),
+            viewModel.stateFlow.value,
+        )
+        coVerify(exactly = 0) {
+            authRepository.removePassword(
+                masterPassword = any(),
+                organizationId = any(),
+                keyConnectorUrl = any(),
+            )
+        }
+    }
+
+    @Test
     fun `LeaveOrganizationClick should dialog state to LeaveConfirmationPrompt`() = runTest {
         val password = "123"
         val initialState = DEFAULT_STATE.copy(input = password)
         val viewModel = createViewModel(state = initialState)
         coEvery {
-            authRepository.removePassword(masterPassword = password)
+            authRepository.removePassword(
+                masterPassword = password,
+                organizationId = "mockId-1",
+                keyConnectorUrl = KEY_CONNECTOR_URL,
+            )
         } returns RemovePasswordResult.Success
 
         viewModel.stateFlow.test {
@@ -275,6 +368,7 @@ private val DEFAULT_STATE = RemovePasswordState(
     labelDomain = BitwardenString.key_connector_domain.asText(),
     domainName = KEY_CONNECTOR_URL.asText(),
     organizationId = "mockId-1",
+    keyConnectorUrl = KEY_CONNECTOR_URL,
 )
 
 private const val USER_ID: String = "user_id"

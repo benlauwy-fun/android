@@ -275,8 +275,15 @@ interface AuthRepository :
     /**
      * Removes the users password from the account. This is used when migrating from master
      * password login to key connector login.
+     *
+     * The master key is only sent to [keyConnectorUrl] if the organization matching
+     * [organizationId] still requires Key Connector for this user at that same URL.
      */
-    suspend fun removePassword(masterPassword: String): RemovePasswordResult
+    suspend fun removePassword(
+        masterPassword: String,
+        organizationId: String,
+        keyConnectorUrl: String,
+    ): RemovePasswordResult
 
     /**
      * Resets the users password from the [currentPassword] (or null for account recovery resets),
