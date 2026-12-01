@@ -1,5 +1,6 @@
 package com.x8bit.bitwarden.data.autofill.accessibility.util
 
+import android.os.BadParcelableException
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.EditText
 import androidx.core.os.bundleOf
@@ -9,6 +10,11 @@ import com.x8bit.bitwarden.data.autofill.accessibility.model.KnownUsernameField
 private const val PACKAGE_NAME_BITWARDEN_PREFIX: String = "com.x8bit.bitwarden"
 private const val PACKAGE_NAME_SYSTEM_UI: String = "com.android.systemui"
 private const val PACKAGE_NAME_LAUNCHER_PARTIAL: String = "launcher"
+private const val EXTRAS_KEY_CHROME_ROLE: String = "AccessibilityNodeInfo.chromeRole"
+private const val EXTRAS_KEY_GECKO_ROLE: String = "AccessibilityNodeInfo.geckoRole"
+private const val MAX_ANCESTOR_DEPTH: Int = 500
+private val NESTED_FRAME_CHROME_ROLES: List<String> = listOf("iframe", "iframePresentational")
+private val NESTED_FRAME_GECKO_ROLES: List<String> = listOf("internal frame")
 private val PACKAGE_NAME_BLOCK_LIST: List<String> = listOf(
     "com.google.android.googlequicksearchbox",
     "com.google.android.apps.nexuslauncher",
@@ -45,6 +51,47 @@ val AccessibilityNodeInfo.shouldSkipPackage: Boolean
  */
 val AccessibilityNodeInfo.isSystemPackage: Boolean
     get() = this.packageName == PACKAGE_NAME_SYSTEM_UI
+
+/**
+ * Returns true if this [AccessibilityNodeInfo] sits inside a nested frame, such as an `iframe`
+ * embedded in a web page. The origin of a nested frame cannot be verified against the URL bar, so
+ * its fields must never be autofilled.
+ *
+ * Returns true when the ancestor chain is deeper than [MAX_ANCESTOR_DEPTH] so that an unverifiable
+ * node is treated as unsafe.
+ */
+val AccessibilityNodeInfo.isInNestedFrame: Boolean
+    get() {
+        var ancestor: AccessibilityNodeInfo? = this.parent
+        repeat(times = MAX_ANCESTOR_DEPTH) {
+            val node = ancestor ?: return false
+            if (node.isNestedFrameContainer) return true
+            ancestor = node.parent
+        }
+        return ancestor != null
+    }
+
+/**
+ * Returns true if this [AccessibilityNodeInfo] is a frame container exposed by a supported
+ * browser engine (Chromium sets the `chromeRole` extra, GeckoView sets the `geckoRole` extra).
+ *
+ * Extras come from another process and may fail to unparcel, in which case the node is treated as
+ * a frame container.
+ */
+private val AccessibilityNodeInfo.isNestedFrameContainer: Boolean
+    get() = try {
+        val extras = this.extras
+        val chromeRole = extras.getCharSequence(EXTRAS_KEY_CHROME_ROLE)?.toString()
+        val geckoRole = extras.getCharSequence(EXTRAS_KEY_GECKO_ROLE)?.toString()
+        chromeRole in NESTED_FRAME_CHROME_ROLES || geckoRole in NESTED_FRAME_GECKO_ROLES
+    } catch (_: BadParcelableException) {
+        true
+    } catch (@Suppress("TooGenericExceptionCaught") _: RuntimeException) {
+        true
+    } catch (_: StackOverflowError) {
+        // Deeply nested extras can exhaust the stack while unparceling.
+        true
+    }
 
 /**
  * Fills the [AccessibilityNodeInfo] text field with the [value] provided.

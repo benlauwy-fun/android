@@ -1,5 +1,7 @@
 package com.x8bit.bitwarden.data.autofill.accessibility.util
 
+import android.os.BadParcelableException
+import android.os.Bundle
 import android.view.accessibility.AccessibilityNodeInfo
 import com.x8bit.bitwarden.data.autofill.accessibility.model.AccessOptions
 import com.x8bit.bitwarden.data.autofill.accessibility.model.KnownUsernameField
@@ -196,8 +198,100 @@ class AccessibilityNodeInfoExtensionsTest {
 
         assertFalse(accessibilityNodeInfo.shouldSkipPackage)
     }
+
+    @Test
+    fun `isInNestedFrame without a parent should return false`() {
+        val accessibilityNodeInfo = mockk<AccessibilityNodeInfo> {
+            every { parent } returns null
+        }
+
+        assertFalse(accessibilityNodeInfo.isInNestedFrame)
+    }
+
+    @Test
+    fun `isInNestedFrame inside a single top level web view should return false`() {
+        val webView = mockNode(className = CLASS_NAME_WEB_VIEW, parent = mockNode())
+        val accessibilityNodeInfo = mockk<AccessibilityNodeInfo> {
+            every { parent } returns mockNode(parent = webView)
+        }
+
+        assertFalse(accessibilityNodeInfo.isInNestedFrame)
+    }
+
+    @Test
+    fun `isInNestedFrame inside a Chromium iframe should return true`() {
+        listOf("iframe", "iframePresentational").forEach { role ->
+            val webView = mockNode(className = CLASS_NAME_WEB_VIEW)
+            val iframe = mockNode(chromeRole = role, parent = webView)
+            val accessibilityNodeInfo = mockk<AccessibilityNodeInfo> {
+                every { parent } returns mockNode(parent = iframe)
+            }
+
+            assertTrue(accessibilityNodeInfo.isInNestedFrame)
+        }
+    }
+
+    @Test
+    fun `isInNestedFrame inside a GeckoView internal frame should return true`() {
+        val webView = mockNode(className = CLASS_NAME_WEB_VIEW)
+        val internalFrame = mockNode(geckoRole = "internal frame", parent = webView)
+        val accessibilityNodeInfo = mockk<AccessibilityNodeInfo> {
+            every { parent } returns mockNode(geckoRole = "document", parent = internalFrame)
+        }
+
+        assertTrue(accessibilityNodeInfo.isInNestedFrame)
+    }
+
+    @Test
+    fun `isInNestedFrame when an ancestor's extras cannot be read should return true`() {
+        listOf(
+            BadParcelableException("Bad parcel"),
+            IllegalStateException("Unable to unparcel extras"),
+            StackOverflowError(),
+        )
+            .forEach { error ->
+                val unreadableNode = mockk<AccessibilityNodeInfo> {
+                    every { extras } throws error
+                    every { parent } returns null
+                }
+                val accessibilityNodeInfo = mockk<AccessibilityNodeInfo> {
+                    every { parent } returns unreadableNode
+                }
+
+                assertTrue(accessibilityNodeInfo.isInNestedFrame)
+            }
+    }
+
+    @Test
+    fun `isInNestedFrame with an ancestor chain that is too deep should return true`() {
+        val selfReferencingNode = mockNode()
+        every { selfReferencingNode.parent } returns selfReferencingNode
+        val accessibilityNodeInfo = mockk<AccessibilityNodeInfo> {
+            every { parent } returns selfReferencingNode
+        }
+
+        assertTrue(accessibilityNodeInfo.isInNestedFrame)
+    }
+
+    private fun mockNode(
+        className: String? = "android.view.View",
+        chromeRole: String? = null,
+        geckoRole: String? = null,
+        parent: AccessibilityNodeInfo? = null,
+    ): AccessibilityNodeInfo {
+        val nodeExtras = mockk<Bundle> {
+            every { getCharSequence("AccessibilityNodeInfo.chromeRole") } returns chromeRole
+            every { getCharSequence("AccessibilityNodeInfo.geckoRole") } returns geckoRole
+        }
+        return mockk {
+            every { this@mockk.className } returns className
+            every { extras } returns nodeExtras
+            every { this@mockk.parent } returns parent
+        }
+    }
 }
 
+private const val CLASS_NAME_WEB_VIEW: String = "android.webkit.WebView"
 private const val MOCK_MATCH_VALUE: String = "/ap/signin"
 private const val MOCK_USERNAME_VIEW_ID: String = "ap_email"
 private val MOCK_KNOWN_USERNAME_FIELD: KnownUsernameField = KnownUsernameField(
