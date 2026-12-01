@@ -11,7 +11,9 @@ import com.bitwarden.network.interceptor.PermissionInterceptor
 import com.bitwarden.network.model.AuthTokenData
 import com.bitwarden.network.model.NetworkResult
 import com.bitwarden.network.provider.RefreshTokenProvider
+import com.bitwarden.network.service.IdentityServiceImpl
 import com.bitwarden.network.ssl.CertificateProvider
+import com.bitwarden.network.util.DeviceModelProvider
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
@@ -25,6 +27,7 @@ import okhttp3.mockwebserver.MockWebServer
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import retrofit2.create
@@ -99,6 +102,28 @@ class AccountServerBindingTest {
         assertNull(request.getHeader("Authorization"))
         assertEquals(1, server.requestCount)
         verify(exactly = 0) { refreshTokenProvider.refreshAccessTokenSynchronously(any()) }
+    }
+
+    @Test
+    fun `refresh should be sent to the account's identity server, not the current one`() {
+        val identityService = IdentityServiceImpl(
+            unauthenticatedIdentityApi = retrofits.unauthenticatedIdentityRetrofit.create(),
+            json = Json,
+            deviceModelProvider = mockk<DeviceModelProvider> {
+                every { deviceModel } returns "Test Device"
+            },
+        )
+        currentServerUrl = "http://127.0.0.1:1"
+        server.enqueue(MockResponse().setResponseCode(401))
+
+        identityService.refreshTokenSynchronously(
+            refreshToken = "refresh_token",
+            identityBaseUrl = server.url("/identity").toString(),
+        )
+
+        val request = server.takeRequest()
+        assertEquals("/identity/connect/token", request.path)
+        assertTrue(request.body.readUtf8().contains("refresh_token=refresh_token"))
     }
 
     @Test
