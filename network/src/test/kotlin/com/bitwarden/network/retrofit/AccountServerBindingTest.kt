@@ -35,6 +35,7 @@ import retrofit2.http.GET
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
+import java.util.concurrent.TimeUnit
 
 /**
  * Verifies that the authenticated clients only send the account's tokens to the server the
@@ -121,7 +122,9 @@ class AccountServerBindingTest {
             identityBaseUrl = server.url("/identity").toString(),
         )
 
-        val request = server.takeRequest()
+        val request = requireNotNull(server.takeRequest(timeout = 5, unit = TimeUnit.SECONDS)) {
+            "The refresh request was not sent to the account's identity server."
+        }
         assertEquals("/identity/connect/token", request.path)
         assertTrue(request.body.readUtf8().contains("refresh_token=refresh_token"))
     }
