@@ -18,6 +18,7 @@ import com.x8bit.bitwarden.data.autofill.accessibility.parser.AccessibilityParse
 import com.x8bit.bitwarden.data.autofill.accessibility.util.fillTextField
 import com.x8bit.bitwarden.data.autofill.accessibility.util.isSystemPackage
 import com.x8bit.bitwarden.data.autofill.accessibility.util.shouldSkipPackage
+import com.x8bit.bitwarden.data.autofill.manager.AutofillRequestTokenManager
 import com.x8bit.bitwarden.data.autofill.model.AutofillSelectionData
 import com.x8bit.bitwarden.data.autofill.util.createAutofillSelectionIntent
 import io.mockk.every
@@ -46,6 +47,10 @@ class BitwardenAccessibilityProcessorTest {
         every { show(messageId = any(), duration = Toast.LENGTH_LONG) } just runs
     }
 
+    private val autofillRequestTokenManager: AutofillRequestTokenManager = mockk {
+        every { createToken() } returns AUTOFILL_REQUEST_TOKEN
+    }
+
     private val bitwardenAccessibilityProcessor: BitwardenAccessibilityProcessor =
         BitwardenAccessibilityProcessorImpl(
             context = context,
@@ -54,6 +59,7 @@ class BitwardenAccessibilityProcessorTest {
             launcherPackageNameManager = launcherPackageNameManager,
             powerManager = powerManager,
             toastManager = toastManager,
+            autofillRequestTokenManager = autofillRequestTokenManager,
         )
 
     @BeforeEach
@@ -285,6 +291,7 @@ class BitwardenAccessibilityProcessorTest {
                 framework = AutofillSelectionData.Framework.ACCESSIBILITY,
                 type = AutofillSelectionData.Type.LOGIN,
                 uri = any(),
+                autofillRequestToken = AUTOFILL_REQUEST_TOKEN,
             )
         } returns mockk()
         val uri = mockk<Uri>()
@@ -339,6 +346,7 @@ class BitwardenAccessibilityProcessorTest {
                 framework = AutofillSelectionData.Framework.ACCESSIBILITY,
                 type = AutofillSelectionData.Type.LOGIN,
                 uri = any(),
+                autofillRequestToken = AUTOFILL_REQUEST_TOKEN,
             )
         } returns mockk()
         val uri = mockk<Uri>()
@@ -363,6 +371,7 @@ class BitwardenAccessibilityProcessorTest {
                 framework = AutofillSelectionData.Framework.ACCESSIBILITY,
                 type = AutofillSelectionData.Type.LOGIN,
                 uri = any(),
+                autofillRequestToken = AUTOFILL_REQUEST_TOKEN,
             )
             context.startActivity(any())
         }
@@ -466,3 +475,5 @@ class BitwardenAccessibilityProcessorTest {
         }
     }
 }
+
+private const val AUTOFILL_REQUEST_TOKEN: String = "autofill-request-token"

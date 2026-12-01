@@ -26,6 +26,11 @@ import com.x8bit.bitwarden.data.autofill.model.AutofillSelectionData
 import kotlin.random.Random
 
 /**
+ * A unique key used to set or get the token proving an autofill request was created by Bitwarden.
+ */
+private const val AUTOFILL_REQUEST_TOKEN_KEY: String = "autofill-request-token"
+
+/**
  * Creates an [Intent] in order to send the user to a manual selection process for autofill.
  */
 fun createAutofillSelectionIntent(
@@ -33,6 +38,7 @@ fun createAutofillSelectionIntent(
     framework: AutofillSelectionData.Framework,
     type: AutofillSelectionData.Type,
     uri: String?,
+    autofillRequestToken: String,
 ): Intent =
     Intent(context, MainActivity::class.java)
         .apply {
@@ -50,6 +56,7 @@ fun createAutofillSelectionIntent(
                     ),
                 ),
             )
+            putExtra(AUTOFILL_REQUEST_TOKEN_KEY, autofillRequestToken)
         }
 
 /**
@@ -86,6 +93,7 @@ fun createAutofillCallbackIntentSender(
 fun createAutofillSavedItemIntentSender(
     autofillAppInfo: AutofillAppInfo,
     autofillSaveItem: AutofillSaveItem,
+    autofillRequestToken: String,
 ): IntentSender {
     val intent = Intent(
         autofillAppInfo.context,
@@ -94,6 +102,7 @@ fun createAutofillSavedItemIntentSender(
         .apply {
             setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             putExtra(AUTOFILL_SAVE_ITEM_DATA_KEY, autofillSaveItem)
+            putExtra(AUTOFILL_REQUEST_TOKEN_KEY, autofillRequestToken)
         }
 
     return PendingIntent
@@ -124,6 +133,13 @@ fun createAutofillSelectionResultIntent(
  */
 fun Intent.getAutofillAssistStructureOrNull(): AssistStructure? =
     this.getSafeParcelableExtra(AutofillManager.EXTRA_ASSIST_STRUCTURE)
+
+/**
+ * Returns the token proving the autofill request in this [Intent] was created by Bitwarden, if
+ * present.
+ */
+fun Intent.getAutofillRequestTokenOrNull(): String? =
+    this.getStringExtra(AUTOFILL_REQUEST_TOKEN_KEY)
 
 /**
  * Checks if the given [Intent] contains an [AutofillSaveItem] related to an ongoing save item

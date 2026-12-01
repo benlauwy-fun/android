@@ -14,6 +14,8 @@ import com.x8bit.bitwarden.data.autofill.manager.AutofillCompletionManager
 import com.x8bit.bitwarden.data.autofill.manager.AutofillCompletionManagerImpl
 import com.x8bit.bitwarden.data.autofill.manager.AutofillEnabledManager
 import com.x8bit.bitwarden.data.autofill.manager.AutofillEnabledManagerImpl
+import com.x8bit.bitwarden.data.autofill.manager.AutofillRequestTokenManager
+import com.x8bit.bitwarden.data.autofill.manager.AutofillRequestTokenManagerImpl
 import com.x8bit.bitwarden.data.autofill.manager.AutofillTotpManager
 import com.x8bit.bitwarden.data.autofill.manager.AutofillTotpManagerImpl
 import com.x8bit.bitwarden.data.autofill.manager.browser.BrowserAutofillDialogManager
@@ -61,6 +63,11 @@ object AutofillModule {
     @Provides
     fun providesAutofillEnabledManager(): AutofillEnabledManager =
         AutofillEnabledManagerImpl()
+
+    @Singleton
+    @Provides
+    fun providesAutofillRequestTokenManager(): AutofillRequestTokenManager =
+        AutofillRequestTokenManagerImpl()
 
     @Singleton
     @Provides
@@ -153,6 +160,7 @@ object AutofillModule {
         policyManager: PolicyManager,
         saveInfoBuilder: SaveInfoBuilder,
         settingsRepository: SettingsRepository,
+        autofillRequestTokenManager: AutofillRequestTokenManager,
     ): AutofillProcessor =
         AutofillProcessorImpl(
             dispatcherManager = dispatcherManager,
@@ -162,6 +170,7 @@ object AutofillModule {
             policyManager = policyManager,
             saveInfoBuilder = saveInfoBuilder,
             settingsRepository = settingsRepository,
+            autofillRequestTokenManager = autofillRequestTokenManager,
         )
 
     @Singleton
@@ -174,7 +183,11 @@ object AutofillModule {
 
     @Singleton
     @Provides
-    fun providesFillResponseBuilder(): FillResponseBuilder = FillResponseBuilderImpl()
+    fun providesFillResponseBuilder(
+        autofillRequestTokenManager: AutofillRequestTokenManager,
+    ): FillResponseBuilder = FillResponseBuilderImpl(
+        autofillRequestTokenManager = autofillRequestTokenManager,
+    )
 
     @Singleton
     @Provides

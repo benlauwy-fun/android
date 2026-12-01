@@ -3,6 +3,7 @@ package com.x8bit.bitwarden.data.autofill.builder
 import android.content.IntentSender
 import android.service.autofill.FillResponse
 import android.service.autofill.SaveInfo
+import com.x8bit.bitwarden.data.autofill.manager.AutofillRequestTokenManager
 import com.x8bit.bitwarden.data.autofill.model.AutofillAppInfo
 import com.x8bit.bitwarden.data.autofill.model.FilledData
 import com.x8bit.bitwarden.data.autofill.model.FilledPartition
@@ -16,7 +17,9 @@ import timber.log.Timber
  * The default implementation for [FillResponseBuilder]. This is a component for compiling fulfilled
  * internal models into a [FillResponse] whenever possible.
  */
-class FillResponseBuilderImpl : FillResponseBuilder {
+class FillResponseBuilderImpl(
+    private val autofillRequestTokenManager: AutofillRequestTokenManager,
+) : FillResponseBuilder {
     override fun build(
         autofillAppInfo: AutofillAppInfo,
         filledData: FilledData,
@@ -50,7 +53,12 @@ class FillResponseBuilderImpl : FillResponseBuilder {
 
             fillResponseBuilder
                 // Add the Vault Item
-                .addDataset(filledData.buildVaultItemDataset(autofillAppInfo = autofillAppInfo))
+                .addDataset(
+                    filledData.buildVaultItemDataset(
+                        autofillAppInfo = autofillAppInfo,
+                        autofillRequestToken = autofillRequestTokenManager.createToken(),
+                    ),
+                )
                 .setIgnoredIds(*filledData.ignoreAutofillIds.toTypedArray())
                 .build()
         } else {

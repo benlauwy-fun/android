@@ -42,10 +42,13 @@ import com.x8bit.bitwarden.data.auth.util.getCompleteRegistrationDataIntentOrNul
 import com.x8bit.bitwarden.data.auth.util.getPasswordlessRequestDataIntentOrNull
 import com.x8bit.bitwarden.data.autofill.accessibility.manager.AccessibilitySelectionManager
 import com.x8bit.bitwarden.data.autofill.accessibility.manager.AccessibilitySelectionManagerImpl
+import com.x8bit.bitwarden.data.autofill.manager.AutofillRequestTokenManager
+import com.x8bit.bitwarden.data.autofill.manager.AutofillRequestTokenManagerImpl
 import com.x8bit.bitwarden.data.autofill.manager.AutofillSelectionManager
 import com.x8bit.bitwarden.data.autofill.manager.AutofillSelectionManagerImpl
 import com.x8bit.bitwarden.data.autofill.model.AutofillSaveItem
 import com.x8bit.bitwarden.data.autofill.model.AutofillSelectionData
+import com.x8bit.bitwarden.data.autofill.util.getAutofillRequestTokenOrNull
 import com.x8bit.bitwarden.data.autofill.util.getAutofillSaveItemOrNull
 import com.x8bit.bitwarden.data.autofill.util.getAutofillSelectionDataOrNull
 import com.x8bit.bitwarden.data.billing.util.PremiumCheckoutCallbackResult
@@ -105,6 +108,8 @@ import java.time.ZoneOffset
 class MainViewModelTest : BaseViewModelTest() {
 
     private val autofillSelectionManager: AutofillSelectionManager = AutofillSelectionManagerImpl()
+    private val autofillRequestTokenManager: AutofillRequestTokenManager =
+        AutofillRequestTokenManagerImpl()
     private val accessibilitySelectionManager: AccessibilitySelectionManager =
         AccessibilitySelectionManagerImpl()
     private val addTotpItemAuthenticatorManager = AddTotpItemFromAuthenticatorManagerImpl()
@@ -195,6 +200,7 @@ class MainViewModelTest : BaseViewModelTest() {
         mockkStatic(
             Intent::getTotpDataOrNull,
             Intent::getPasswordlessRequestDataIntentOrNull,
+            Intent::getAutofillRequestTokenOrNull,
             Intent::getAutofillSaveItemOrNull,
             Intent::getAutofillSelectionDataOrNull,
             Intent::getCompleteRegistrationDataIntentOrNull,
@@ -228,6 +234,7 @@ class MainViewModelTest : BaseViewModelTest() {
         unmockkStatic(
             Intent::getTotpDataOrNull,
             Intent::getPasswordlessRequestDataIntentOrNull,
+            Intent::getAutofillRequestTokenOrNull,
             Intent::getAutofillSaveItemOrNull,
             Intent::getAutofillSelectionDataOrNull,
             Intent::getCompleteRegistrationDataIntentOrNull,
@@ -508,7 +515,10 @@ class MainViewModelTest : BaseViewModelTest() {
     fun `on ReceiveFirstIntent with autofill data should set the special circumstance to AutofillSelection`() {
         val viewModel = createViewModel()
         val autofillSelectionData = mockk<AutofillSelectionData>()
-        val mockIntent = createMockIntent(mockAutofillSelectionData = autofillSelectionData)
+        val mockIntent = createMockIntent(
+            mockAutofillRequestToken = autofillRequestTokenManager.createToken(),
+            mockAutofillSelectionData = autofillSelectionData,
+        )
 
         viewModel.trySendAction(
             MainAction.ReceiveFirstIntent(
@@ -668,10 +678,47 @@ class MainViewModelTest : BaseViewModelTest() {
 
     @Suppress("MaxLineLength")
     @Test
+    fun `on ReceiveFirstIntent with autofill data and a missing or unknown token should not set a special circumstance`() {
+        val viewModel = createViewModel()
+        listOf(null, "forged-token").forEach { token ->
+            viewModel.trySendAction(
+                MainAction.ReceiveFirstIntent(
+                    intent = createMockIntent(
+                        mockAutofillRequestToken = token,
+                        mockAutofillSelectionData = mockk<AutofillSelectionData>(),
+                    ),
+                ),
+            )
+            assertNull(specialCircumstanceManager.specialCircumstance)
+        }
+    }
+
+    @Suppress("MaxLineLength")
+    @Test
+    fun `on ReceiveFirstIntent with an autofill save item and a missing or unknown token should not set a special circumstance`() {
+        val viewModel = createViewModel()
+        listOf(null, "forged-token").forEach { token ->
+            viewModel.trySendAction(
+                MainAction.ReceiveFirstIntent(
+                    intent = createMockIntent(
+                        mockAutofillRequestToken = token,
+                        mockAutofillSaveItem = mockk<AutofillSaveItem>(),
+                    ),
+                ),
+            )
+            assertNull(specialCircumstanceManager.specialCircumstance)
+        }
+    }
+
+    @Suppress("MaxLineLength")
+    @Test
     fun `on ReceiveFirstIntent with an autofill save item should set the special circumstance to AutofillSave`() {
         val viewModel = createViewModel()
         val autofillSaveItem = mockk<AutofillSaveItem>()
-        val mockIntent = createMockIntent(mockAutofillSaveItem = autofillSaveItem)
+        val mockIntent = createMockIntent(
+            mockAutofillRequestToken = autofillRequestTokenManager.createToken(),
+            mockAutofillSaveItem = autofillSaveItem,
+        )
 
         viewModel.trySendAction(
             MainAction.ReceiveFirstIntent(
@@ -780,7 +827,10 @@ class MainViewModelTest : BaseViewModelTest() {
     fun `on ReceiveNewIntent with autofill data should set the special circumstance to AutofillSelection`() {
         val viewModel = createViewModel()
         val autofillSelectionData = mockk<AutofillSelectionData>()
-        val mockIntent = createMockIntent(mockAutofillSelectionData = autofillSelectionData)
+        val mockIntent = createMockIntent(
+            mockAutofillRequestToken = autofillRequestTokenManager.createToken(),
+            mockAutofillSelectionData = autofillSelectionData,
+        )
 
         viewModel.trySendAction(
             MainAction.ReceiveNewIntent(
@@ -801,7 +851,10 @@ class MainViewModelTest : BaseViewModelTest() {
     fun `on ReceiveNewIntent with an autofill save item should set the special circumstance to AutofillSave`() {
         val viewModel = createViewModel()
         val autofillSaveItem = mockk<AutofillSaveItem>()
-        val mockIntent = createMockIntent(mockAutofillSaveItem = autofillSaveItem)
+        val mockIntent = createMockIntent(
+            mockAutofillRequestToken = autofillRequestTokenManager.createToken(),
+            mockAutofillSaveItem = autofillSaveItem,
+        )
 
         viewModel.trySendAction(
             MainAction.ReceiveNewIntent(
@@ -1351,6 +1404,7 @@ class MainViewModelTest : BaseViewModelTest() {
     ): MainViewModel = MainViewModel(
         accessibilitySelectionManager = accessibilitySelectionManager,
         addTotpItemFromAuthenticatorManager = addTotpItemAuthenticatorManager,
+        autofillRequestTokenManager = autofillRequestTokenManager,
         autofillSelectionManager = autofillSelectionManager,
         specialCircumstanceManager = specialCircumstanceManager,
         garbageCollectionManager = garbageCollectionManager,
@@ -1421,6 +1475,7 @@ private val DEFAULT_PASSWORDLESS_REQUEST_DATA = PasswordlessRequestData(
 private fun createMockIntent(
     mockTotpData: TotpData? = null,
     mockPasswordlessRequestData: PasswordlessRequestData? = null,
+    mockAutofillRequestToken: String? = null,
     mockAutofillSaveItem: AutofillSaveItem? = null,
     mockAutofillSelectionData: AutofillSelectionData? = null,
     mockCompleteRegistrationData: CompleteRegistrationData? = null,
@@ -1434,6 +1489,7 @@ private fun createMockIntent(
 ): Intent = mockk<Intent> {
     every { getTotpDataOrNull() } returns mockTotpData
     every { getPasswordlessRequestDataIntentOrNull() } returns mockPasswordlessRequestData
+    every { getAutofillRequestTokenOrNull() } returns mockAutofillRequestToken
     every { getAutofillSaveItemOrNull() } returns mockAutofillSaveItem
     every { getAutofillSelectionDataOrNull() } returns mockAutofillSelectionData
     every { getCompleteRegistrationDataIntentOrNull() } returns mockCompleteRegistrationData

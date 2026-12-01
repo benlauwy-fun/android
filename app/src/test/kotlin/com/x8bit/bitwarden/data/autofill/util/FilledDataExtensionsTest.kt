@@ -162,6 +162,7 @@ class FilledDataExtensionsTest {
         // Test
         val actual = filledData.buildVaultItemDataset(
             autofillAppInfo = autofillAppInfo,
+            autofillRequestToken = AUTOFILL_REQUEST_TOKEN,
         )
 
         // Verify
@@ -218,6 +219,7 @@ class FilledDataExtensionsTest {
         // Test
         val actual = filledData.buildVaultItemDataset(
             autofillAppInfo = autofillAppInfo,
+            autofillRequestToken = AUTOFILL_REQUEST_TOKEN,
         )
 
         // Verify
@@ -274,6 +276,7 @@ class FilledDataExtensionsTest {
         // Test
         val actual = filledData.buildVaultItemDataset(
             autofillAppInfo = autofillAppInfo,
+            autofillRequestToken = AUTOFILL_REQUEST_TOKEN,
         )
 
         // Verify
@@ -304,3 +307,5 @@ class FilledDataExtensionsTest {
         private const val PACKAGE_NAME: String = "com.x8bit.bitwarden"
     }
 }
+
+private const val AUTOFILL_REQUEST_TOKEN: String = "autofill-request-token"

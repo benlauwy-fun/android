@@ -21,6 +21,7 @@ import com.x8bit.bitwarden.data.autofill.accessibility.parser.AccessibilityParse
 import com.x8bit.bitwarden.data.autofill.accessibility.parser.AccessibilityParserImpl
 import com.x8bit.bitwarden.data.autofill.accessibility.processor.BitwardenAccessibilityProcessor
 import com.x8bit.bitwarden.data.autofill.accessibility.processor.BitwardenAccessibilityProcessorImpl
+import com.x8bit.bitwarden.data.autofill.manager.AutofillRequestTokenManager
 import com.x8bit.bitwarden.data.autofill.manager.AutofillTotpManager
 import dagger.Module
 import dagger.Provides
@@ -86,6 +87,7 @@ object AccessibilityModule {
         launcherPackageNameManager: LauncherPackageNameManager,
         powerManager: PowerManager,
         toastManager: ToastManager,
+        autofillRequestTokenManager: AutofillRequestTokenManager,
     ): BitwardenAccessibilityProcessor =
         BitwardenAccessibilityProcessorImpl(
             context = context,
@@ -94,6 +96,7 @@ object AccessibilityModule {
             launcherPackageNameManager = launcherPackageNameManager,
             powerManager = powerManager,
             toastManager = toastManager,
+            autofillRequestTokenManager = autofillRequestTokenManager,
         )
 
     @Singleton
