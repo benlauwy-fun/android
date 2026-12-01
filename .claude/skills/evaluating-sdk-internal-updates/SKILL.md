@@ -8,12 +8,12 @@ allowed-tools:
   - Bash(git add:*)
   - Bash(git commit:*)
   - Bash(grep:*)
-  - Bash(./gradlew *)
+  - Bash(./gradlew app:compileStandardDebugKotlin authenticator:compileDebugKotlin)
   - Read
   - Grep
   - Glob
-  - Edit
-  - Write
+  - Edit(**/*.kt)
+  - Write(**/*.kt)
   - Skill(implementing-android-code)
   - Skill(bitwarden-delivery-tools:committing-changes)
 ---
