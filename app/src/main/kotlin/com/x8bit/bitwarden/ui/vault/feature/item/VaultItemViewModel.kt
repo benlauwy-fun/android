@@ -419,7 +419,8 @@ class VaultItemViewModel @AssistedInject constructor(
     private fun handleCopyCustomHiddenFieldClick(
         action: VaultItemAction.Common.CopyCustomHiddenFieldClick,
     ) {
-        onContent { _ ->
+        onContent { content ->
+            if (!content.common.canViewHiddenFields) return@onContent
             clipboardManager.setText(text = action.field)
             organizationEventManager.trackEvent(
                 event = OrganizationEvent.CipherClientCopiedHiddenField(
@@ -439,6 +440,7 @@ class VaultItemViewModel @AssistedInject constructor(
         action: VaultItemAction.Common.HiddenFieldVisibilityClicked,
     ) {
         onContent { content ->
+            if (!content.common.canViewHiddenFields) return@onContent
             mutableStateFlow.update { currentState ->
                 currentState.copy(
                     viewState = content.copy(
@@ -2044,6 +2046,12 @@ data class VaultItemState(
             ) : Parcelable {
 
                 /**
+                 * Indicates whether the current user can view and copy hidden custom fields.
+                 */
+                val canViewHiddenFields: Boolean
+                    get() = currentCipher?.viewPassword == true
+
+                /**
                  * Represents an attachment.
                  */
                 @Parcelize
@@ -2078,6 +2086,9 @@ data class VaultItemState(
 
                     /**
                      * Represents the data for displaying a custom hidden text field.
+                     *
+                     * @property canView Indicates whether the current user can view and copy
+                     * the value of this field.
                      */
                     @Parcelize
                     data class HiddenField(
@@ -2086,6 +2097,7 @@ data class VaultItemState(
                         val value: String,
                         val isCopyable: Boolean,
                         val isVisible: Boolean,
+                        val canView: Boolean,
                     ) : Custom()
 
                     /**

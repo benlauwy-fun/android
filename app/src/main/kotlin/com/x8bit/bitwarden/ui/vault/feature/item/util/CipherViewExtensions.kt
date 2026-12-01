@@ -64,6 +64,7 @@ fun CipherView.toViewState(
                 .orEmpty()
                 .map { fieldView ->
                     fieldView.toCustomField(
+                        viewPassword = viewPassword,
                         previousState = previousState
                             ?.common
                             ?.customFields
@@ -270,8 +271,11 @@ fun CipherView.toViewState(
 
 /**
  * Transforms [FieldView] into [VaultItemState.ViewState.Content.Common.Custom].
+ *
+ * Hidden fields can only be revealed or copied when [viewPassword] is `true`.
  */
 fun FieldView.toCustomField(
+    viewPassword: Boolean,
     previousState: VaultItemState.ViewState.Content.Common.Custom?,
 ): VaultItemState.ViewState.Content.Common.Custom =
     when (type) {
@@ -286,11 +290,11 @@ fun FieldView.toCustomField(
             id = this.hashCode().toString(),
             name = name.orEmpty(),
             value = value.orZeroWidthSpace(),
-            isCopyable = !value.isNullOrBlank(),
-            isVisible = (previousState as?
-                VaultItemState.ViewState.Content.Common.Custom.HiddenField)
-                ?.isVisible
-                ?: false,
+            isCopyable = viewPassword && !value.isNullOrBlank(),
+            isVisible = viewPassword &&
+                (previousState as? VaultItemState.ViewState.Content.Common.Custom.HiddenField)
+                    ?.isVisible == true,
+            canView = viewPassword,
         )
 
         FieldType.BOOLEAN -> VaultItemState.ViewState.Content.Common.Custom.BooleanField(

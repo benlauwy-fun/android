@@ -1304,6 +1304,7 @@ class VaultItemViewModelTest : BaseViewModelTest() {
                     value = "value",
                     isCopyable = true,
                     isVisible = false,
+                    canView = true,
                 )
             val loginViewState = VaultItemState.ViewState.Content(
                 common = createCommonContent(
@@ -1311,6 +1312,7 @@ class VaultItemViewModelTest : BaseViewModelTest() {
                     isPremiumUser = true,
                 ).copy(
                     customFields = persistentListOf(hiddenField),
+                    currentCipher = createMockCipherView(number = 1),
                 ),
                 type = createLoginContent(isEmpty = true),
             )
@@ -1348,6 +1350,7 @@ class VaultItemViewModelTest : BaseViewModelTest() {
                     viewState = loginViewState.copy(
                         common = createCommonContent(isEmpty = true, isPremiumUser = true).copy(
                             customFields = persistentListOf(hiddenField.copy(isVisible = true)),
+                            currentCipher = createMockCipherView(number = 1),
                         ),
                     ),
                 ),
@@ -1371,6 +1374,109 @@ class VaultItemViewModelTest : BaseViewModelTest() {
                 )
                 organizationEventManager.trackEvent(
                     event = OrganizationEvent.CipherClientToggledHiddenFieldVisible(
+                        cipherId = VAULT_ITEM_ID,
+                    ),
+                )
+            }
+        }
+
+        @Test
+        fun `on HiddenFieldVisibilityClicked should be ignored when viewPassword is false`() =
+            runTest {
+                val hiddenField =
+                    VaultItemState.ViewState.Content.Common.Custom.HiddenField(
+                        id = "12345",
+                        name = "hidden",
+                        value = "value",
+                        isCopyable = false,
+                        isVisible = false,
+                        canView = false,
+                    )
+                val loginViewState = VaultItemState.ViewState.Content(
+                    common = createCommonContent(
+                        isEmpty = true,
+                        isPremiumUser = true,
+                    ).copy(
+                        customFields = persistentListOf(hiddenField),
+                        currentCipher = createMockCipherView(number = 1)
+                            .copy(viewPassword = false),
+                    ),
+                    type = createLoginContent(isEmpty = true),
+                )
+                val loginState = DEFAULT_STATE.copy(viewState = loginViewState)
+                every {
+                    mockCipherView.toViewState(
+                        previousState = null,
+                        isPremiumUser = true,
+                        totpCodeItemData = null,
+                        canDelete = true,
+                        canRestore = false,
+                        canAssignToCollections = true,
+                        canEdit = true,
+                        baseIconUrl = Environment.Prod.Us.baseIconUrl,
+                        isIconLoadingDisabled = false,
+                        relatedLocations = persistentListOf(),
+                        hasOrganizations = true,
+                        isInAppUpgradeAvailable = false,
+                    )
+                } returns loginViewState
+                mutableVaultItemFlow.value = DataState.Loaded(data = mockCipherView)
+                mutableAuthCodeItemFlow.value = DataState.Loaded(data = null)
+                mutableCollectionsStateFlow.value = DataState.Loaded(emptyList())
+                mutableFoldersStateFlow.value = DataState.Loaded(emptyList())
+
+                assertEquals(loginState, viewModel.stateFlow.value)
+                viewModel.trySendAction(
+                    VaultItemAction.Common.HiddenFieldVisibilityClicked(
+                        field = hiddenField,
+                        isVisible = true,
+                    ),
+                )
+                assertEquals(loginState, viewModel.stateFlow.value)
+                verify(exactly = 0) {
+                    organizationEventManager.trackEvent(
+                        event = OrganizationEvent.CipherClientToggledHiddenFieldVisible(
+                            cipherId = VAULT_ITEM_ID,
+                        ),
+                    )
+                }
+            }
+
+        @Test
+        fun `on CopyCustomHiddenFieldClick should be ignored when viewPassword is false`() {
+            val field = "field"
+            every {
+                mockCipherView.toViewState(
+                    previousState = null,
+                    isPremiumUser = true,
+                    canDelete = true,
+                    canRestore = false,
+                    canAssignToCollections = true,
+                    canEdit = true,
+                    totpCodeItemData = null,
+                    baseIconUrl = Environment.Prod.Us.baseIconUrl,
+                    isIconLoadingDisabled = false,
+                    relatedLocations = persistentListOf(),
+                    hasOrganizations = true,
+                    isInAppUpgradeAvailable = false,
+                )
+            } returns createViewState(
+                common = DEFAULT_COMMON.copy(
+                    currentCipher = createMockCipherView(number = 1).copy(viewPassword = false),
+                ),
+            )
+
+            mutableVaultItemFlow.value = DataState.Loaded(data = mockCipherView)
+            mutableAuthCodeItemFlow.value = DataState.Loaded(data = null)
+            mutableCollectionsStateFlow.value = DataState.Loaded(emptyList())
+            mutableFoldersStateFlow.value = DataState.Loaded(emptyList())
+
+            viewModel.trySendAction(VaultItemAction.Common.CopyCustomHiddenFieldClick(field))
+
+            verify(exactly = 0) {
+                clipboardManager.setText(text = any<String>())
+                organizationEventManager.trackEvent(
+                    event = OrganizationEvent.CipherClientCopiedHiddenField(
                         cipherId = VAULT_ITEM_ID,
                     ),
                 )
@@ -4212,6 +4318,7 @@ class VaultItemViewModelTest : BaseViewModelTest() {
                         value = "value",
                         isCopyable = true,
                         isVisible = false,
+                        canView = true,
                     ),
                     VaultItemState.ViewState.Content.Common.Custom.BooleanField(
                         id = "12345",

@@ -4,6 +4,8 @@ import android.net.Uri
 import com.bitwarden.ui.platform.components.icon.model.IconData
 import com.bitwarden.ui.platform.resource.BitwardenDrawable
 import com.bitwarden.vault.CipherType
+import com.bitwarden.vault.FieldType
+import com.bitwarden.vault.FieldView
 import com.x8bit.bitwarden.data.vault.datasource.sdk.model.createMockCardView
 import com.x8bit.bitwarden.data.vault.datasource.sdk.model.createMockDriversLicenseView
 import com.x8bit.bitwarden.data.vault.datasource.sdk.model.createMockPassportView
@@ -747,6 +749,70 @@ class CipherViewExtensionsTest {
             (viewState.asContentOrNull()?.type as? VaultItemState.ViewState.Content.ItemType.Card)
                 ?.number
                 ?.number,
+        )
+    }
+
+    @Test
+    fun `toCustomField should allow viewing a hidden field when viewPassword is true`() {
+        val fieldView = FieldView(
+            name = "hidden",
+            value = "secret",
+            type = FieldType.HIDDEN,
+            linkedId = null,
+        )
+
+        assertEquals(
+            VaultItemState.ViewState.Content.Common.Custom.HiddenField(
+                id = fieldView.hashCode().toString(),
+                name = "hidden",
+                value = "secret",
+                isCopyable = true,
+                isVisible = true,
+                canView = true,
+            ),
+            fieldView.toCustomField(
+                viewPassword = true,
+                previousState = VaultItemState.ViewState.Content.Common.Custom.HiddenField(
+                    id = fieldView.hashCode().toString(),
+                    name = "hidden",
+                    value = "secret",
+                    isCopyable = true,
+                    isVisible = true,
+                    canView = true,
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun `toCustomField should not allow viewing a hidden field when viewPassword is false`() {
+        val fieldView = FieldView(
+            name = "hidden",
+            value = "secret",
+            type = FieldType.HIDDEN,
+            linkedId = null,
+        )
+
+        assertEquals(
+            VaultItemState.ViewState.Content.Common.Custom.HiddenField(
+                id = fieldView.hashCode().toString(),
+                name = "hidden",
+                value = "secret",
+                isCopyable = false,
+                isVisible = false,
+                canView = false,
+            ),
+            fieldView.toCustomField(
+                viewPassword = false,
+                previousState = VaultItemState.ViewState.Content.Common.Custom.HiddenField(
+                    id = fieldView.hashCode().toString(),
+                    name = "hidden",
+                    value = "secret",
+                    isCopyable = true,
+                    isVisible = true,
+                    canView = true,
+                ),
+            ),
         )
     }
 
