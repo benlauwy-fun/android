@@ -5,7 +5,6 @@ import com.x8bit.bitwarden.data.platform.util.findLastSubstringIndicesOrNull
 import com.x8bit.bitwarden.data.platform.util.getDomainOrNull
 import com.x8bit.bitwarden.data.platform.util.getHostOrNull
 import com.x8bit.bitwarden.data.platform.util.getHostWithPortOrNull
-import com.x8bit.bitwarden.data.platform.util.getWebHostFromAndroidUriOrNull
 import com.x8bit.bitwarden.data.platform.util.hasHttpProtocol
 import com.x8bit.bitwarden.data.platform.util.hasPort
 import com.x8bit.bitwarden.data.platform.util.isAndroidApp
@@ -66,28 +65,6 @@ class StringExtensionsTest {
     @Test
     fun `hasHttpProtocol should return true when it starts with the https protocol`() {
         assertTrue("https://www.google.com".hasHttpProtocol())
-    }
-
-    @Test
-    fun `getWebHostFromAndroidUriOrNull should return null when not android app`() {
-        assertNull("com.x8bit.bitwarden".getWebHostFromAndroidUriOrNull())
-    }
-
-    @Test
-    fun `getWebHostFromAndroidUriOrNull should return null when no dot`() {
-        assertNull("androidapp://comx8bitbitwarden".getWebHostFromAndroidUriOrNull())
-    }
-
-    @Test
-    fun `getWebHostFromAndroidUriOrNull should return web host when has dot`() {
-        // Setup
-        val expected = "x8bit.com"
-
-        // Test
-        val actual = "androidapp://com.x8bit.bitwarden".getWebHostFromAndroidUriOrNull()
-
-        // Verify
-        assertEquals(expected, actual)
     }
 
     @Test

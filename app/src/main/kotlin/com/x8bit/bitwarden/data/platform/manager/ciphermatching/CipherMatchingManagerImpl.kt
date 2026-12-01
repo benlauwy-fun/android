@@ -10,7 +10,6 @@ import com.x8bit.bitwarden.data.platform.util.firstWithTimeoutOrNull
 import com.x8bit.bitwarden.data.platform.util.getDomainOrNull
 import com.x8bit.bitwarden.data.platform.util.getHostOrNull
 import com.x8bit.bitwarden.data.platform.util.getHostWithPortOrNull
-import com.x8bit.bitwarden.data.platform.util.getWebHostFromAndroidUriOrNull
 import com.x8bit.bitwarden.data.platform.util.hasPort
 import com.x8bit.bitwarden.data.platform.util.isAndroidApp
 import com.x8bit.bitwarden.data.platform.util.regexOrNull
@@ -46,7 +45,8 @@ class CipherMatchingManagerImpl(
         val isAndroidApp = matchUri.isAndroidApp()
         val defaultUriMatchType = settingsRepository.defaultUriMatchType.toSdkUriMatchType()
         val domain = matchUri
-            .getDomainOrNull(resourceCacheManager = resourceCacheManager)
+            .takeUnless { isAndroidApp }
+            ?.getDomainOrNull(resourceCacheManager = resourceCacheManager)
             ?.lowercase()
 
         // Retrieve domains that are considered equivalent to the specified matchUri for cipher
@@ -59,28 +59,16 @@ class CipherMatchingManagerImpl(
             matchUri = matchUri,
         )
 
-        val exactMatchingCiphers = mutableListOf<CipherListView>()
-        val fuzzyMatchingCiphers = mutableListOf<CipherListView>()
-
-        cipherListViews
-            .forEach { cipherListView ->
-                val matchResult = checkForCipherMatch(
-                    resourceCacheManager = resourceCacheManager,
-                    cipherListView = cipherListView,
-                    defaultUriMatchType = defaultUriMatchType,
-                    isAndroidApp = isAndroidApp,
-                    matchUri = matchUri,
-                    matchingDomains = matchingDomains,
-                )
-
-                when (matchResult) {
-                    MatchResult.EXACT -> exactMatchingCiphers.add(cipherListView)
-                    MatchResult.FUZZY -> fuzzyMatchingCiphers.add(cipherListView)
-                    MatchResult.NONE -> Unit
-                }
-            }
-
-        return exactMatchingCiphers + fuzzyMatchingCiphers
+        return cipherListViews.filter { cipherListView ->
+            checkForCipherMatch(
+                resourceCacheManager = resourceCacheManager,
+                cipherListView = cipherListView,
+                defaultUriMatchType = defaultUriMatchType,
+                isAndroidApp = isAndroidApp,
+                matchUri = matchUri,
+                matchingDomains = matchingDomains,
+            )
+        }
     }
 }
 
@@ -88,56 +76,36 @@ class CipherMatchingManagerImpl(
  * Returns a list of domains that match the specified domain. If the domain is contained within
  * the [DomainsData], this will return all matching domains. Otherwise, it will return
  * [matchDomain] or [matchUri] depending on [isAndroidApp].
+ *
+ * An Android app is only linked to other domains when its exact `androidapp://` URI is part of an
+ * equivalent domains group. No web domain is ever derived from a package name, since anyone can
+ * publish an app under any package name.
  */
 private fun getMatchingDomains(
     domainsData: DomainsData,
     isAndroidApp: Boolean,
     matchDomain: String?,
     matchUri: String,
-): MatchingDomains {
-    val androidAppWebHost = matchUri.getWebHostFromAndroidUriOrNull()
+): List<String> {
+    val matchKey = (if (isAndroidApp) matchUri else matchDomain) ?: return emptyList()
     val equivalentDomainsList = domainsData
         .equivalentDomains
         .plus(
             elements = domainsData
                 .globalEquivalentDomains
+                .filterNot { it.isExcluded }
                 .map { it.domains },
         )
 
-    val exactMatchDomains = mutableListOf<String>()
-    val fuzzyMatchDomains = mutableListOf<String>()
-    equivalentDomainsList
-        .forEach { equivalentDomains ->
-            when {
-                isAndroidApp && equivalentDomains.contains(matchUri) -> {
-                    exactMatchDomains.addAll(equivalentDomains)
-                }
-
-                isAndroidApp && equivalentDomains.contains(androidAppWebHost) -> {
-                    fuzzyMatchDomains.addAll(equivalentDomains)
-                }
-
-                !isAndroidApp && equivalentDomains.contains(matchDomain) -> {
-                    exactMatchDomains.addAll(equivalentDomains)
-                }
-            }
-        }
-
-    // If there are no equivalent domains, add a version of the original URI to the list.
-    when {
-        exactMatchDomains.isEmpty() && isAndroidApp -> exactMatchDomains.add(matchUri)
-        exactMatchDomains.isEmpty() && matchDomain != null -> exactMatchDomains.add(matchDomain)
-    }
-
-    return MatchingDomains(
-        exactMatches = exactMatchDomains,
-        fuzzyMatches = fuzzyMatchDomains,
-    )
+    return equivalentDomainsList
+        .filter { equivalentDomains -> equivalentDomains.contains(matchKey) }
+        .flatten()
+        // If there are no equivalent domains, add a version of the original URI to the list.
+        .ifEmpty { listOf(matchKey) }
 }
 
 /**
- * Check to see if [cipherListView] matches [matchUri] in some way. The returned [MatchResult] will
- * provide details on the match quality.
+ * Check to see if [cipherListView] matches [matchUri].
  *
  * @param cipherListView The cipher to be judged for a match.
  * @param resourceCacheManager The [ResourceCacheManager] for fetching cached resources.
@@ -152,13 +120,13 @@ private fun checkForCipherMatch(
     cipherListView: CipherListView,
     defaultUriMatchType: UriMatchType,
     isAndroidApp: Boolean,
-    matchingDomains: MatchingDomains,
+    matchingDomains: List<String>,
     matchUri: String,
-): MatchResult {
-    val matchResults = cipherListView
+): Boolean =
+    cipherListView
         .login
         ?.uris
-        ?.map { loginUriView ->
+        ?.any { loginUriView ->
             loginUriView.checkForMatch(
                 resourceCacheManager = resourceCacheManager,
                 defaultUriMatchType = defaultUriMatchType,
@@ -167,16 +135,10 @@ private fun checkForCipherMatch(
                 matchUri = matchUri,
             )
         }
-
-    return matchResults
-        ?.firstOrNull { it == MatchResult.EXACT }
-        ?: matchResults
-            ?.firstOrNull { it == MatchResult.FUZZY }
-        ?: MatchResult.NONE
-}
+        ?: false
 
 /**
- * Check to see how well this [LoginUriView] matches [matchUri].
+ * Check to see if this [LoginUriView] matches [matchUri].
  *
  * @param resourceCacheManager The [ResourceCacheManager] for fetching cached resources.
  * @param defaultUriMatchType The global default [UriMatchType].
@@ -184,14 +146,13 @@ private fun checkForCipherMatch(
  * @param matchingDomains The set of domains that match the domain of [matchUri].
  * @param matchUri The uri that this [LoginUriView] is being matched to.
  */
-@Suppress("CyclomaticComplexMethod")
 private fun LoginUriView.checkForMatch(
     resourceCacheManager: ResourceCacheManager,
     defaultUriMatchType: UriMatchType,
     isAndroidApp: Boolean,
-    matchingDomains: MatchingDomains,
+    matchingDomains: List<String>,
     matchUri: String,
-): MatchResult {
+): Boolean {
     val matchType = this.match ?: defaultUriMatchType
     val loginViewUri = this.uri
 
@@ -200,87 +161,61 @@ private fun LoginUriView.checkForMatch(
             UriMatchType.DOMAIN -> {
                 checkUriForDomainMatch(
                     resourceCacheManager = resourceCacheManager,
-                    isAndroidApp = isAndroidApp,
                     matchingDomains = matchingDomains,
                     uri = loginViewUri,
                 )
             }
 
-            UriMatchType.EXACT -> exactIfTrue(loginViewUri == matchUri)
+            UriMatchType.EXACT -> loginViewUri == matchUri
 
             UriMatchType.HOST -> {
-                if (loginViewUri.hasPort() && matchUri.hasPort()) {
+                // An app package name and a web host are different namespaces.
+                if (loginViewUri.isAndroidApp() != isAndroidApp) {
+                    false
+                } else if (loginViewUri.hasPort() && matchUri.hasPort()) {
                     val loginUriHost = loginViewUri.getHostWithPortOrNull()
                     val matchUriHost = matchUri.getHostWithPortOrNull()
-                    exactIfTrue(matchUriHost != null && loginUriHost == matchUriHost)
+                    matchUriHost != null && loginUriHost == matchUriHost
                 } else {
                     val loginUriHost = loginViewUri.getHostOrNull()
                     val matchUriHost = matchUri.getHostOrNull()
-                    exactIfTrue(matchUriHost != null && loginUriHost == matchUriHost)
+                    matchUriHost != null && loginUriHost == matchUriHost
                 }
             }
 
-            UriMatchType.NEVER -> MatchResult.NONE
+            UriMatchType.NEVER -> false
 
             UriMatchType.REGULAR_EXPRESSION -> {
                 regexOrNull(loginViewUri, RegexOption.IGNORE_CASE)
-                    ?.let { exactIfTrue(matchUri.matches(it)) }
-                    ?: MatchResult.NONE
+                    ?.let { matchUri.matches(it) }
+                    ?: false
             }
 
-            UriMatchType.STARTS_WITH -> exactIfTrue(matchUri.startsWith(loginViewUri))
+            UriMatchType.STARTS_WITH -> matchUri.startsWith(loginViewUri)
         }
     } else {
-        MatchResult.NONE
+        false
     }
 }
 
 /**
- * Check to see if [uri] matches [matchingDomains] in some way.
+ * Check to see if [uri] matches [matchingDomains].
+ *
+ * An `androidapp://` [uri] only matches when it is listed verbatim; package names are never parsed
+ * as web domains.
  */
 private fun checkUriForDomainMatch(
     resourceCacheManager: ResourceCacheManager,
-    isAndroidApp: Boolean,
-    matchingDomains: MatchingDomains,
+    matchingDomains: List<String>,
     uri: String,
-): MatchResult = when {
-    matchingDomains.exactMatches.contains(uri) -> MatchResult.EXACT
-    isAndroidApp && matchingDomains.fuzzyMatches.contains(uri) -> MatchResult.FUZZY
+): Boolean = when {
+    matchingDomains.contains(uri) -> true
+    uri.isAndroidApp() -> false
     else -> {
-        val domain = uri
+        uri
             .getDomainOrNull(resourceCacheManager = resourceCacheManager)
             ?.lowercase()
-
-        // We only care about fuzzy matches if we are isAndroidApp is true because the fuzzu
-        // matches are generated using a app URI derived host.
-        when {
-            matchingDomains.exactMatches.contains(domain) -> MatchResult.EXACT
-            isAndroidApp && matchingDomains.fuzzyMatches.contains(domain) -> MatchResult.FUZZY
-            else -> MatchResult.NONE
-        }
+            ?.let { matchingDomains.contains(it) }
+            ?: false
     }
-}
-
-/**
- * Simple function to return [MatchResult.EXACT] if [condition] is true, and
- * [MatchResult.NONE] otherwise.
- */
-private fun exactIfTrue(condition: Boolean): MatchResult =
-    if (condition) MatchResult.EXACT else MatchResult.NONE
-
-/**
- * A convenience data class for holding domain matches.
- */
-private data class MatchingDomains(
-    val exactMatches: List<String>,
-    val fuzzyMatches: List<String>,
-)
-
-/**
- * A enum to represent the quality of a match.
- */
-private enum class MatchResult {
-    EXACT,
-    FUZZY,
-    NONE,
 }
