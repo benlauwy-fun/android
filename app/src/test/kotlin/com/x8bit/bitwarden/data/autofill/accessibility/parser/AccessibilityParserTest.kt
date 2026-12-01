@@ -134,7 +134,6 @@ class AccessibilityParserTest : BaseRobolectricTest() {
     }
 
     @Suppress("MaxLineLength")
-    @Suppress("MaxLineLength")
     @Test
     fun `parseForFillableFields should exclude fields that are inside a nested frame or not visible to the user`() {
         val uri = mockk<Uri>()
@@ -206,6 +205,7 @@ class AccessibilityParserTest : BaseRobolectricTest() {
         assertEquals(expectedResult, result)
     }
 
+    @Suppress("MaxLineLength")
     @Test
     fun `parseForUriOrPackageName should return the package name as a URI when not a supported browser`() {
         val testPackageName = "testPackageName"
