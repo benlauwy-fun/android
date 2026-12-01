@@ -1,6 +1,7 @@
 package com.x8bit.bitwarden.data.autofill.accessibility.parser
 
 import android.net.Uri
+import android.os.Bundle
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.core.net.toUri
 import com.bitwarden.ui.platform.base.BaseRobolectricTest
@@ -59,6 +60,8 @@ class AccessibilityParserTest : BaseRobolectricTest() {
         val rootNode = mockk<AccessibilityNodeInfo>()
         val passwordField = mockk<AccessibilityNodeInfo> {
             every { isPassword } returns true
+            every { isVisibleToUser } returns true
+            every { parent } returns null
         }
         val allFields = listOf(passwordField, passwordField)
         every {
@@ -94,9 +97,13 @@ class AccessibilityParserTest : BaseRobolectricTest() {
         val rootNode = mockk<AccessibilityNodeInfo>()
         val usernameField = mockk<AccessibilityNodeInfo> {
             every { isPassword } returns false
+            every { isVisibleToUser } returns true
+            every { parent } returns null
         }
         val passwordField = mockk<AccessibilityNodeInfo> {
             every { isPassword } returns true
+            every { isVisibleToUser } returns true
+            every { parent } returns null
         }
         val allFields = listOf(usernameField, passwordField, passwordField)
         val passwordFields = listOf(passwordField, passwordField)
@@ -127,6 +134,78 @@ class AccessibilityParserTest : BaseRobolectricTest() {
     }
 
     @Suppress("MaxLineLength")
+    @Suppress("MaxLineLength")
+    @Test
+    fun `parseForFillableFields should exclude fields that are inside a nested frame or not visible to the user`() {
+        val uri = mockk<Uri>()
+        val rootNode = mockk<AccessibilityNodeInfo>()
+        val usernameField = mockk<AccessibilityNodeInfo> {
+            every { isPassword } returns false
+            every { isVisibleToUser } returns true
+            every { parent } returns null
+        }
+        val passwordField = mockk<AccessibilityNodeInfo> {
+            every { isPassword } returns true
+            every { isVisibleToUser } returns true
+            every { parent } returns null
+        }
+        val nestedWebView = mockk<AccessibilityNodeInfo> {
+            every { className } returns "android.webkit.WebView"
+            every { extras } returns Bundle()
+            every { parent } returns mockk {
+                every { className } returns "android.webkit.WebView"
+                every { extras } returns Bundle()
+                every { parent } returns null
+            }
+        }
+        val nestedFrameUsernameField = mockk<AccessibilityNodeInfo> {
+            every { isPassword } returns false
+            every { isVisibleToUser } returns true
+            every { parent } returns nestedWebView
+        }
+        val nestedFramePasswordField = mockk<AccessibilityNodeInfo> {
+            every { isPassword } returns true
+            every { isVisibleToUser } returns true
+            every { parent } returns nestedWebView
+        }
+        val invisiblePasswordField = mockk<AccessibilityNodeInfo> {
+            every { isPassword } returns true
+            every { isVisibleToUser } returns false
+        }
+        val safeFields = listOf(usernameField, passwordField)
+        val passwordFields = listOf(passwordField)
+        every {
+            accessibilityNodeInfoManager.findAccessibilityNodeInfoList(
+                rootNode = rootNode,
+                predicate = any(),
+            )
+        } returns listOf(
+            nestedFrameUsernameField,
+            nestedFramePasswordField,
+            usernameField,
+            passwordField,
+            invisiblePasswordField,
+        )
+        every {
+            accessibilityNodeInfoManager.findUsernameAccessibilityNodeInfo(
+                uri = uri,
+                allNodes = safeFields,
+                passwordNodes = passwordFields,
+            )
+        } returns usernameField
+        val expectedResult = FillableFields(
+            usernameField = usernameField,
+            passwordFields = passwordFields,
+        )
+
+        val result = accessibilityParser.parseForFillableFields(
+            rootNode = rootNode,
+            uri = uri,
+        )
+
+        assertEquals(expectedResult, result)
+    }
+
     @Test
     fun `parseForUriOrPackageName should return the package name as a URI when not a supported browser`() {
         val testPackageName = "testPackageName"

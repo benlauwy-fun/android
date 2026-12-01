@@ -8,6 +8,7 @@ import com.x8bit.bitwarden.data.autofill.accessibility.model.FillableFields
 import com.x8bit.bitwarden.data.autofill.accessibility.parser.util.logAccessibilityNodeInfo
 import com.x8bit.bitwarden.data.autofill.accessibility.util.getSupportedBrowserOrNull
 import com.x8bit.bitwarden.data.autofill.accessibility.util.isEditText
+import com.x8bit.bitwarden.data.autofill.accessibility.util.isSafeToFill
 import com.x8bit.bitwarden.data.autofill.accessibility.util.toUriOrNull
 import com.x8bit.bitwarden.data.platform.util.hasHttpProtocol
 
@@ -25,6 +26,7 @@ internal class AccessibilityParserImpl(
             .findAccessibilityNodeInfoList(rootNode = rootNode) {
                 it.isEditText || it.isPassword
             }
+            .filter { it.isSafeToFill }
         val passwordNodes = nodes.filter { it.isPassword }
         return FillableFields(
             usernameField = accessibilityNodeInfoManager.findUsernameAccessibilityNodeInfo(
