@@ -5447,6 +5447,57 @@ class AuthRepositoryTest {
         }
 
     @Test
+    fun `removePassword should migrate to the requested organization's key connector`() =
+        runTest {
+            fakeAuthDiskSource.userState = SINGLE_USER_STATE_1
+            val masterPasswordUnlock = PROFILE_1.userDecryptionOptions?.masterPasswordUnlock!!
+            val url = "www.example.com"
+            every { organizationManager.organizations } returns listOf(
+                createMockOrganization(
+                    number = 1,
+                    shouldUseKeyConnector = true,
+                    role = OrganizationType.USER,
+                    keyConnectorUrl = "www.other.com",
+                ),
+                createMockOrganization(
+                    number = 2,
+                    shouldUseKeyConnector = true,
+                    role = OrganizationType.USER,
+                    keyConnectorUrl = url,
+                ),
+            )
+            val error = Throwable("Fail!")
+            coEvery {
+                keyConnectorManager.migrateExistingUserToKeyConnector(
+                    userId = USER_ID_1,
+                    url = url,
+                    userKeyEncrypted = masterPasswordUnlock.masterKeyWrappedUserKey,
+                    salt = masterPasswordUnlock.salt,
+                    masterPassword = PASSWORD,
+                    kdf = masterPasswordUnlock.kdf.toKdf(),
+                )
+            } returns error.asFailure()
+
+            val result = repository.removePassword(
+                masterPassword = PASSWORD,
+                organizationId = "mockId-2",
+                keyConnectorUrl = url,
+            )
+
+            assertEquals(RemovePasswordResult.Error(error = error), result)
+            coVerify(exactly = 1) {
+                keyConnectorManager.migrateExistingUserToKeyConnector(
+                    userId = USER_ID_1,
+                    url = url,
+                    userKeyEncrypted = masterPasswordUnlock.masterKeyWrappedUserKey,
+                    salt = masterPasswordUnlock.salt,
+                    masterPassword = PASSWORD,
+                    kdf = masterPasswordUnlock.kdf.toKdf(),
+                )
+            }
+        }
+
+    @Test
     fun `removePassword with migrateExistingUserToKeyConnector exception should return error`() =
         runTest {
             fakeAuthDiskSource.userState = SINGLE_USER_STATE_1
