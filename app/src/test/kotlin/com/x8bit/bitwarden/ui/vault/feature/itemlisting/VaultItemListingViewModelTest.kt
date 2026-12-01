@@ -6137,6 +6137,87 @@ class VaultItemListingViewModelTest : BaseViewModelTest() {
 
     @Suppress("MaxLineLength")
     @Test
+    fun `PasswordGetCredentialRequest should request user verification and not return password when user is not verified`() =
+        runTest {
+            setupMockUri()
+            val mockGetPasswordRequest = createMockProviderGetPasswordCredentialRequest(1)
+            val mockCipherListView = createMockCipherListView(number = 1)
+            val mockCipherView = createMockCipherView(number = 1)
+            specialCircumstanceManager.specialCircumstance =
+                SpecialCircumstance.ProviderGetPasswordRequest(mockGetPasswordRequest)
+            every { bitwardenCredentialManager.isUserVerified } returns false
+            coEvery {
+                vaultRepository.getCipher("mockId-1")
+            } returns GetCipherResult.Success(mockCipherView)
+            val dataState = DataState.Loaded(
+                data = VaultData(
+                    decryptCipherListResult = createMockDecryptCipherListResult(
+                        number = 1,
+                        successes = listOf(mockCipherListView),
+                    ),
+                    folderViewList = listOf(createMockFolderView(number = 1)),
+                    collectionViewList = listOf(createMockCollectionView(number = 1)),
+                    sendViewList = listOf(createMockSendView(number = 1)),
+                ),
+            )
+            val viewModel = createVaultItemListingViewModel()
+
+            viewModel.eventFlow.test {
+                mutableVaultDataStateFlow.value = dataState
+                assertEquals(
+                    VaultItemListingEvent.CredentialManagerUserVerification(
+                        isRequired = true,
+                        selectedCipherView = mockCipherView,
+                    ),
+                    awaitItem(),
+                )
+                expectNoEvents()
+            }
+        }
+
+    @Suppress("MaxLineLength")
+    @Test
+    fun `PasswordGetCredentialRequest should return password credential when user is already verified`() =
+        runTest {
+            setupMockUri()
+            val mockGetPasswordRequest = createMockProviderGetPasswordCredentialRequest(1)
+            val mockCipherListView = createMockCipherListView(number = 1)
+            specialCircumstanceManager.specialCircumstance =
+                SpecialCircumstance.ProviderGetPasswordRequest(mockGetPasswordRequest)
+            every { bitwardenCredentialManager.isUserVerified } returns true
+            coEvery {
+                vaultRepository.getCipher("mockId-1")
+            } returns GetCipherResult.Success(createMockCipherView(number = 1))
+            val dataState = DataState.Loaded(
+                data = VaultData(
+                    decryptCipherListResult = createMockDecryptCipherListResult(
+                        number = 1,
+                        successes = listOf(mockCipherListView),
+                    ),
+                    folderViewList = listOf(createMockFolderView(number = 1)),
+                    collectionViewList = listOf(createMockCollectionView(number = 1)),
+                    sendViewList = listOf(createMockSendView(number = 1)),
+                ),
+            )
+            val viewModel = createVaultItemListingViewModel()
+
+            viewModel.eventFlow.test {
+                mutableVaultDataStateFlow.value = dataState
+                assertEquals(
+                    VaultItemListingEvent.CompleteProviderGetPasswordCredentialRequest(
+                        result = GetPasswordCredentialResult.Success(
+                            username = "mockUsername-1",
+                            password = "mockPassword-1",
+                        ),
+                    ),
+                    awaitItem(),
+                )
+            }
+            verify { bitwardenCredentialManager.isUserVerified = false }
+        }
+
+    @Suppress("MaxLineLength")
+    @Test
     fun `UserVerificationSuccess should set isUserVerified to true, and return password credential when verification result is received`() =
         runTest {
             val mockLoginListView = createMockLoginListView(
