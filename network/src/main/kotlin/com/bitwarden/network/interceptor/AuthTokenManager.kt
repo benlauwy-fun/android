@@ -9,6 +9,8 @@ import com.bitwarden.network.util.HEADER_KEY_AUTHORIZATION
 import com.bitwarden.network.util.HEADER_VALUE_BEARER_PREFIX
 import com.bitwarden.network.util.parseJwtTokenDataOrNull
 import okhttp3.Authenticator
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.Request
 import okhttp3.Response
@@ -24,12 +26,31 @@ private const val EXPIRATION_OFFSET_MINUTES: Long = 5L
 
 /**
  * Interceptor responsible for adding the auth token(Bearer) to API requests.
+ *
+ * As an [Interceptor] and [Authenticator], it only sends or refreshes the active account's token
+ * when the request is addressed to the server that account belongs to, so it must run after the
+ * request's base URL has been set. The [staticUrlInterceptor] and [staticUrlAuthenticator] skip
+ * that check and are only meant for requests whose URL does not come from the current environment.
  */
 internal class AuthTokenManager(
     private val clock: Clock,
     private val authTokenProvider: AuthTokenProvider,
 ) : TokenProvider, Authenticator, Interceptor {
     var refreshTokenProvider: RefreshTokenProvider? = null
+
+    /**
+     * An [Interceptor] that adds the active account's token regardless of the request's URL.
+     */
+    val staticUrlInterceptor: Interceptor = Interceptor { chain ->
+        intercept(chain = chain, requireAccountServer = false)
+    }
+
+    /**
+     * An [Authenticator] that refreshes the account's token regardless of the request's URL.
+     */
+    val staticUrlAuthenticator: Authenticator = Authenticator { _, response ->
+        authenticate(response = response, requireAccountServer = false)
+    }
 
     @Synchronized
     override fun getAccessToken(
@@ -38,10 +59,20 @@ internal class AuthTokenManager(
         .getAuthTokenDataOrNull(userId = userId)
         ?.let { getAccessToken(authTokenData = it).getOrNull() }
 
-    @Synchronized
     override fun authenticate(
         route: Route?,
         response: Response,
+    ): Request? = authenticate(response = response, requireAccountServer = true)
+
+    @Throws(IOException::class)
+    override fun intercept(
+        chain: Interceptor.Chain,
+    ): Response = intercept(chain = chain, requireAccountServer = true)
+
+    @Synchronized
+    private fun authenticate(
+        response: Response,
+        requireAccountServer: Boolean,
     ): Request? {
         if (response.shouldSkipAuthentication()) {
             // If the same request keeps failing, let's just let the 401 pass through.
@@ -52,9 +83,15 @@ internal class AuthTokenManager(
             .header(name = HEADER_KEY_AUTHORIZATION)
             ?.substringAfter(delimiter = HEADER_VALUE_BEARER_PREFIX)
             ?: return null
-        return when (val userId = parseJwtTokenDataOrNull(accessToken)?.userId) {
-            null -> {
+        val userId = parseJwtTokenDataOrNull(accessToken)?.userId
+        return when {
+            userId == null -> {
                 // We are unable to get the user ID, let's just let the 401 pass through.
+                null
+            }
+
+            requireAccountServer && !isAccountServer(userId, response.request.url) -> {
+                Timber.w("Not refreshing token for a server the account does not belong to.")
                 null
             }
 
@@ -80,8 +117,13 @@ internal class AuthTokenManager(
     }
 
     @Throws(IOException::class)
-    override fun intercept(chain: Interceptor.Chain): Response {
-        val token = getAccessToken() ?: run {
+    private fun intercept(
+        chain: Interceptor.Chain,
+        requireAccountServer: Boolean,
+    ): Response {
+        val token = getAccessToken(
+            url = chain.request().url.takeIf { requireAccountServer },
+        ) ?: run {
             Timber.w("Auth token is missing! Proceeding without token.")
             return chain.proceed(chain.request())
         }
@@ -96,10 +138,15 @@ internal class AuthTokenManager(
         return chain.proceed(request)
     }
 
+    /**
+     * Returns the active account's access token, or `null` if there is none or if a [url] is
+     * given and it is not on the server the active account belongs to.
+     */
     @Synchronized
     @Throws(IOException::class)
-    private fun getAccessToken(): String? = authTokenProvider
+    private fun getAccessToken(url: HttpUrl?): String? = authTokenProvider
         .getAuthTokenDataOrNull()
+        ?.takeIf { url == null || it.isForServerOf(url = url) }
         ?.let { authTokenData ->
             getAccessToken(authTokenData = authTokenData).getOrElse { throw it.toIoException() }
         }
@@ -119,7 +166,27 @@ internal class AuthTokenManager(
         }
     }
 
+    private fun isAccountServer(userId: String, url: HttpUrl): Boolean =
+        authTokenProvider
+            .getAuthTokenDataOrNull(userId = userId)
+            ?.isForServerOf(url = url) == true
+
     private fun Response.shouldSkipAuthentication(): Boolean = this.priorResponse != null
+}
+
+/**
+ * Indicates if the [url] is under one of the base URLs of the server this token belongs to.
+ */
+private fun AuthTokenData.isForServerOf(url: HttpUrl): Boolean =
+    listOf(baseApiUrl, baseIdentityUrl, baseEventsUrl).any { url.isUnder(baseUrl = it) }
+
+private fun HttpUrl.isUnder(baseUrl: String): Boolean {
+    val base = baseUrl.toHttpUrlOrNull() ?: return false
+    val basePathSegments = base.pathSegments.dropLastWhile { it.isEmpty() }
+    return scheme == base.scheme &&
+        host == base.host &&
+        port == base.port &&
+        pathSegments.take(basePathSegments.size) == basePathSegments
 }
 
 /**

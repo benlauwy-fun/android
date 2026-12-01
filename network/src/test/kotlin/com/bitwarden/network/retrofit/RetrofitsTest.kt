@@ -37,6 +37,12 @@ class RetrofitsTest {
     private val authTokenManager = mockk<AuthTokenManager> {
         mockAuthenticate { isRefreshAuthenticatorCalled = true }
         mockIntercept { isAuthInterceptorCalled = true }
+        every { staticUrlAuthenticator } returns mockk {
+            mockAuthenticate { isRefreshAuthenticatorCalled = true }
+        }
+        every { staticUrlInterceptor } returns mockk {
+            mockIntercept { isAuthInterceptorCalled = true }
+        }
     }
     private val baseUrlInterceptors = mockk<BaseUrlInterceptors> {
         every { apiInterceptor } returns mockk {

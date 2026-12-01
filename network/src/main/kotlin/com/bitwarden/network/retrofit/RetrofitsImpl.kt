@@ -24,7 +24,7 @@ import timber.log.Timber
  */
 @Suppress("LongParameterList")
 internal class RetrofitsImpl(
-    authTokenManager: AuthTokenManager,
+    private val authTokenManager: AuthTokenManager,
     baseUrlInterceptors: BaseUrlInterceptors,
     cookieInterceptor: CookieInterceptor,
     private val deviceIdentifierInterceptor: DeviceIdentifierInterceptor,
@@ -79,7 +79,7 @@ internal class RetrofitsImpl(
     //region Static Retrofit
 
     override fun createStaticRetrofit(isAuthenticated: Boolean, baseUrl: String): Retrofit {
-        val baseClient = if (isAuthenticated) authenticatedOkHttpClient else baseOkHttpClient
+        val baseClient = if (isAuthenticated) staticAuthenticatedOkHttpClient else baseOkHttpClient
         return baseRetrofitBuilder
             .baseUrl(baseUrl)
             .client(
@@ -121,11 +121,11 @@ internal class RetrofitsImpl(
         .configureSsl(certificateProvider = certificateProvider)
         .build()
 
-    private val authenticatedOkHttpClient: OkHttpClient by lazy {
+    private val staticAuthenticatedOkHttpClient: OkHttpClient by lazy {
         baseOkHttpClient
             .newBuilder()
-            .addInterceptor(authTokenManager)
-            .authenticator(authTokenManager)
+            .addInterceptor(authTokenManager.staticUrlInterceptor)
+            .authenticator(authTokenManager.staticUrlAuthenticator)
             .build()
     }
 
@@ -142,16 +142,21 @@ internal class RetrofitsImpl(
             .client(baseOkHttpClient)
     }
 
+    // The AuthTokenManager must run after the base URL is set so that it only sends the token to
+    // the server the account belongs to, and before the DeviceIdentifierInterceptor, which skips
+    // requests that carry a token.
     private fun createAuthenticatedRetrofit(
         baseUrlInterceptor: BaseUrlInterceptor,
     ): Retrofit =
         baseRetrofit
             .newBuilder()
             .client(
-                authenticatedOkHttpClient
+                baseOkHttpClient
                     .newBuilder()
-                    .addInterceptor(deviceIdentifierInterceptor)
+                    .authenticator(authTokenManager)
                     .addInterceptor(baseUrlInterceptor)
+                    .addInterceptor(authTokenManager)
+                    .addInterceptor(deviceIdentifierInterceptor)
                     .addInterceptor(loggingInterceptor)
                     .addInterceptor(permissionInterceptor)
                     .build(),

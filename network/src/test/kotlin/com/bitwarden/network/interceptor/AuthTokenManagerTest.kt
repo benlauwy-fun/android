@@ -30,6 +30,7 @@ import java.time.ZoneOffset
 class AuthTokenManagerTest {
     private val mockAuthTokenProvider = mockk<AuthTokenProvider> {
         every { getAuthTokenDataOrNull() } returns null
+        every { getAuthTokenDataOrNull(userId = USER_ID) } returns AUTH_TOKEN_DATA
     }
     private val refreshTokenProvider: RefreshTokenProvider = mockk()
     private val authTokenManager: AuthTokenManager = AuthTokenManager(
@@ -38,7 +39,7 @@ class AuthTokenManagerTest {
     )
     private val request: Request = Request
         .Builder()
-        .url("http://localhost")
+        .url("$BASE_API_URL/sync")
         .build()
 
     @BeforeEach
@@ -69,6 +70,9 @@ class AuthTokenManagerTest {
                 userId = userId,
                 accessToken = ACCESS_TOKEN,
                 expiresAtSec = FIXED_CLOCK.instant().epochSecond,
+                baseApiUrl = BASE_API_URL,
+                baseIdentityUrl = BASE_IDENTITY_URL,
+                baseEventsUrl = BASE_EVENTS_URL,
             )
             every { mockAuthTokenProvider.getAuthTokenDataOrNull(userId = userId) } returns authData
             every {
@@ -85,6 +89,9 @@ class AuthTokenManagerTest {
                 userId = userId,
                 accessToken = ACCESS_TOKEN,
                 expiresAtSec = 0L,
+                baseApiUrl = BASE_API_URL,
+                baseIdentityUrl = BASE_IDENTITY_URL,
+                baseEventsUrl = BASE_EVENTS_URL,
             )
             val refreshedAccessToken = "refreshed_access_token"
             every { mockAuthTokenProvider.getAuthTokenDataOrNull(userId = userId) } returns authData
@@ -143,6 +150,47 @@ class AuthTokenManagerTest {
         }
 
         @Test
+        fun `returns null without refreshing when the request is for another server`() {
+            every { parseJwtTokenDataOrNull(JWT_ACCESS_TOKEN) } returns JTW_TOKEN
+
+            assertNull(authTokenManager.authenticate(null, RESPONSE_401_OTHER_SERVER))
+
+            verify(exactly = 0) {
+                refreshTokenProvider.refreshAccessTokenSynchronously(any())
+            }
+        }
+
+        @Test
+        fun `returns null without refreshing when the account has no token data`() {
+            every { parseJwtTokenDataOrNull(JWT_ACCESS_TOKEN) } returns JTW_TOKEN
+            every { mockAuthTokenProvider.getAuthTokenDataOrNull(userId = USER_ID) } returns null
+
+            assertNull(authTokenManager.authenticate(null, RESPONSE_401))
+
+            verify(exactly = 0) {
+                refreshTokenProvider.refreshAccessTokenSynchronously(any())
+            }
+        }
+
+        @Test
+        fun `staticUrlAuthenticator refreshes the token regardless of the request's server`() {
+            val newAccessToken = "newAccessToken"
+            every { parseJwtTokenDataOrNull(JWT_ACCESS_TOKEN) } returns JTW_TOKEN
+            every {
+                refreshTokenProvider.refreshAccessTokenSynchronously(USER_ID)
+            } returns newAccessToken.asSuccess()
+
+            val authenticatedRequest = authTokenManager
+                .staticUrlAuthenticator
+                .authenticate(null, RESPONSE_401_OTHER_SERVER)
+
+            assertEquals(
+                "Bearer $newAccessToken",
+                authenticatedRequest?.header("Authorization"),
+            )
+        }
+
+        @Test
         fun `returns updated request when refresh is success`() {
             val newAccessToken = "newAccessToken"
             every { parseJwtTokenDataOrNull(JWT_ACCESS_TOKEN) } returns JTW_TOKEN
@@ -172,6 +220,9 @@ class AuthTokenManagerTest {
                 userId = USER_ID,
                 accessToken = ACCESS_TOKEN,
                 expiresAtSec = FIXED_CLOCK.instant().epochSecond + 3600L,
+                baseApiUrl = BASE_API_URL,
+                baseIdentityUrl = BASE_IDENTITY_URL,
+                baseEventsUrl = BASE_EVENTS_URL,
             )
             every { mockAuthTokenProvider.getAuthTokenDataOrNull() } returns authTokenData
 
@@ -191,6 +242,9 @@ class AuthTokenManagerTest {
                 userId = USER_ID,
                 accessToken = ACCESS_TOKEN,
                 expiresAtSec = FIXED_CLOCK.instant().epochSecond - 3600L,
+                baseApiUrl = BASE_API_URL,
+                baseIdentityUrl = BASE_IDENTITY_URL,
+                baseEventsUrl = BASE_EVENTS_URL,
             )
             authTokenManager.refreshTokenProvider = null
             every { mockAuthTokenProvider.getAuthTokenDataOrNull() } returns authTokenData
@@ -218,6 +272,9 @@ class AuthTokenManagerTest {
                 userId = USER_ID,
                 accessToken = ACCESS_TOKEN,
                 expiresAtSec = FIXED_CLOCK.instant().epochSecond - 3600L,
+                baseApiUrl = BASE_API_URL,
+                baseIdentityUrl = BASE_IDENTITY_URL,
+                baseEventsUrl = BASE_EVENTS_URL,
             )
             every { mockAuthTokenProvider.getAuthTokenDataOrNull() } returns authTokenData
 
@@ -242,6 +299,9 @@ class AuthTokenManagerTest {
                 userId = USER_ID,
                 accessToken = ACCESS_TOKEN,
                 expiresAtSec = FIXED_CLOCK.instant().epochSecond - 3600L,
+                baseApiUrl = BASE_API_URL,
+                baseIdentityUrl = BASE_IDENTITY_URL,
+                baseEventsUrl = BASE_EVENTS_URL,
             )
             every { mockAuthTokenProvider.getAuthTokenDataOrNull() } returns authTokenData
 
@@ -266,6 +326,9 @@ class AuthTokenManagerTest {
                 userId = USER_ID,
                 accessToken = ACCESS_TOKEN,
                 expiresAtSec = FIXED_CLOCK.instant().epochSecond - 3600L,
+                baseApiUrl = BASE_API_URL,
+                baseIdentityUrl = BASE_IDENTITY_URL,
+                baseEventsUrl = BASE_EVENTS_URL,
             )
             every { mockAuthTokenProvider.getAuthTokenDataOrNull() } returns authTokenData
 
@@ -276,6 +339,74 @@ class AuthTokenManagerTest {
                 "Bearer $token",
                 response.request.header("Authorization"),
             )
+        }
+
+        @Test
+        fun `intercept should not add the auth token when the request is for another server`() {
+            every { mockAuthTokenProvider.getAuthTokenDataOrNull() } returns AUTH_TOKEN_DATA
+
+            val response = authTokenManager.intercept(
+                chain = FakeInterceptorChain(request = OTHER_SERVER_REQUEST),
+            )
+
+            assertNull(response.request.header("Authorization"))
+        }
+
+        @Test
+        fun `intercept should not add the auth token when only the host prefix matches`() {
+            every { mockAuthTokenProvider.getAuthTokenDataOrNull() } returns AUTH_TOKEN_DATA.copy(
+                baseApiUrl = "https://vault.example.com/api",
+                baseIdentityUrl = "https://vault.example.com/identity",
+                baseEventsUrl = "https://vault.example.com/events",
+            )
+            val request = Request.Builder().url("https://vault.example.com/other/sync").build()
+
+            val response = authTokenManager.intercept(
+                chain = FakeInterceptorChain(request = request),
+            )
+
+            assertNull(response.request.header("Authorization"))
+        }
+
+        @Test
+        fun `intercept should add the auth token when the base path has consecutive slashes`() {
+            every { mockAuthTokenProvider.getAuthTokenDataOrNull() } returns AUTH_TOKEN_DATA.copy(
+                baseApiUrl = "https://vault.example.com//bitwarden/api",
+                baseIdentityUrl = "https://vault.example.com//bitwarden/identity",
+                baseEventsUrl = "https://vault.example.com//bitwarden/events",
+            )
+            val request = Request.Builder()
+                .url("https://vault.example.com//bitwarden/api/sync")
+                .build()
+
+            val response = authTokenManager.intercept(
+                chain = FakeInterceptorChain(request = request),
+            )
+
+            assertEquals("Bearer $ACCESS_TOKEN", response.request.header("Authorization"))
+        }
+
+        @Test
+        fun `intercept should add the auth token when the request is for the identity server`() {
+            every { mockAuthTokenProvider.getAuthTokenDataOrNull() } returns AUTH_TOKEN_DATA
+            val request = Request.Builder().url("$BASE_IDENTITY_URL/accounts/prelogin").build()
+
+            val response = authTokenManager.intercept(
+                chain = FakeInterceptorChain(request = request),
+            )
+
+            assertEquals("Bearer $ACCESS_TOKEN", response.request.header("Authorization"))
+        }
+
+        @Test
+        fun `staticUrlInterceptor should add the auth token regardless of the server`() {
+            every { mockAuthTokenProvider.getAuthTokenDataOrNull() } returns AUTH_TOKEN_DATA
+
+            val response = authTokenManager.staticUrlInterceptor.intercept(
+                chain = FakeInterceptorChain(request = OTHER_SERVER_REQUEST),
+            )
+
+            assertEquals("Bearer $ACCESS_TOKEN", response.request.header("Authorization"))
         }
 
         @Test
@@ -320,7 +451,7 @@ private val RESPONSE_401_NO_TOKEN = Response.Builder()
     .code(401)
     .request(
         request = Request.Builder()
-            .url("https://www.bitwarden.com")
+            .url("$BASE_API_URL/sync")
             .build(),
     )
     .protocol(Protocol.HTTP_2)
@@ -332,7 +463,37 @@ private val RESPONSE_401 = Response.Builder()
     .request(
         request = Request.Builder()
             .header(name = "Authorization", value = "Bearer $JWT_ACCESS_TOKEN")
-            .url("https://www.bitwarden.com")
+            .url("$BASE_API_URL/sync")
+            .build(),
+    )
+    .protocol(Protocol.HTTP_2)
+    .message("Unauthenticated")
+    .build()
+
+private const val BASE_API_URL = "https://api.bitwarden.com"
+private const val BASE_IDENTITY_URL = "https://identity.bitwarden.com"
+private const val BASE_EVENTS_URL = "https://events.bitwarden.com"
+private const val OTHER_SERVER_URL = "https://attacker.example.com"
+
+private val AUTH_TOKEN_DATA = AuthTokenData(
+    userId = USER_ID,
+    accessToken = ACCESS_TOKEN,
+    expiresAtSec = FIXED_CLOCK.instant().epochSecond + 3600L,
+    baseApiUrl = BASE_API_URL,
+    baseIdentityUrl = BASE_IDENTITY_URL,
+    baseEventsUrl = BASE_EVENTS_URL,
+)
+
+private val OTHER_SERVER_REQUEST = Request.Builder()
+    .url("$OTHER_SERVER_URL/api/config")
+    .build()
+
+private val RESPONSE_401_OTHER_SERVER = Response.Builder()
+    .code(401)
+    .request(
+        request = Request.Builder()
+            .header(name = "Authorization", value = "Bearer $JWT_ACCESS_TOKEN")
+            .url("$OTHER_SERVER_URL/api/config")
             .build(),
     )
     .protocol(Protocol.HTTP_2)

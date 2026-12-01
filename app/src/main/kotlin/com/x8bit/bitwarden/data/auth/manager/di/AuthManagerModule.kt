@@ -37,6 +37,7 @@ import com.x8bit.bitwarden.data.auth.manager.UserStateManagerImpl
 import com.x8bit.bitwarden.data.auth.manager.onboarding.OnboardingManager
 import com.x8bit.bitwarden.data.auth.manager.onboarding.OnboardingManagerImpl
 import com.x8bit.bitwarden.data.autofill.manager.browser.BrowserThirdPartyAutofillEnabledManager
+import com.x8bit.bitwarden.data.platform.datasource.disk.EnvironmentDiskSource
 import com.x8bit.bitwarden.data.platform.datasource.disk.PushDiskSource
 import com.x8bit.bitwarden.data.platform.datasource.disk.SettingsDiskSource
 import com.x8bit.bitwarden.data.platform.manager.CredentialExchangeRegistryManager
@@ -51,6 +52,7 @@ import com.x8bit.bitwarden.data.tools.generator.datasource.disk.PasswordHistoryD
 import com.x8bit.bitwarden.data.vault.datasource.disk.VaultDiskSource
 import com.x8bit.bitwarden.data.vault.datasource.sdk.VaultSdkSource
 import com.x8bit.bitwarden.data.vault.manager.VaultLockManager
+import dagger.Lazy
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -196,7 +198,13 @@ object AuthManagerModule {
     @Singleton
     fun providesAuthTokenManager(
         authDiskSource: AuthDiskSource,
-    ): AuthTokenManager = AuthTokenManagerImpl(authDiskSource = authDiskSource)
+        environmentDiskSource: EnvironmentDiskSource,
+        userStateManager: Lazy<UserStateManager>,
+    ): AuthTokenManager = AuthTokenManagerImpl(
+        authDiskSource = authDiskSource,
+        environmentDiskSource = environmentDiskSource,
+        userStateManager = userStateManager,
+    )
 
     @Provides
     @Singleton

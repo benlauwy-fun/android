@@ -17,6 +17,7 @@ import com.bitwarden.core.data.util.flatMap
 import com.bitwarden.crypto.HashPurpose
 import com.bitwarden.crypto.Kdf
 import com.bitwarden.data.datasource.disk.ConfigDiskSource
+import com.bitwarden.data.repository.util.baseIdentityUrl
 import com.bitwarden.data.repository.util.toEnvironmentUrls
 import com.bitwarden.data.repository.util.toEnvironmentUrlsOrDefault
 import com.bitwarden.network.model.AccountKeysJson
@@ -667,12 +668,14 @@ internal class AuthRepositoryImpl(
     override fun refreshAccessTokenSynchronously(
         userId: String,
     ): Result<String> {
+        val identityUrl = authDiskSource.userState?.accounts?.get(userId)?.identityBaseUrl
+            ?: return IllegalStateException("Must be logged in.").asFailure()
         val refreshToken = authDiskSource
             .getAccountTokens(userId = userId)
             ?.refreshToken
             ?: return IllegalStateException("Must be logged in.").asFailure()
         return identityService
-            .refreshTokenSynchronously(refreshToken)
+            .refreshTokenSynchronously(refreshToken = refreshToken, identityBaseUrl = identityUrl)
             .flatMap { refreshTokenResponse ->
                 // Check to make sure the user is still logged in after making the request
                 authDiskSource
@@ -1716,6 +1719,8 @@ internal class AuthRepositoryImpl(
 
         settingsRepository.hasUserLoggedInOrCreatedAccount = true
         authDiskSource.userState = userStateJson
+        // The new account is now active, so its requests must no longer be treated as pending.
+        hasPendingAccountAddition = false
         password?.let {
             // Automatically update kdf to minimums after password unlock and userState update
             kdfManager
@@ -1764,7 +1769,6 @@ internal class AuthRepositoryImpl(
         settingsRepository.setDefaultsIfNecessary(userId = userId)
         settingsRepository.storeUserHasLoggedInValue(userId)
         vaultRepository.syncIfNecessary()
-        hasPendingAccountAddition = false
         LoginResult.Success
     }
 
@@ -2079,3 +2083,9 @@ internal class AuthRepositoryImpl(
 private fun GetTokenResponseJson.Success.privateKeyOrNull(): String? =
     this.accountKeys?.publicKeyEncryptionKeyPair?.wrappedPrivateKey
         ?: this.privateKey
+
+/**
+ * The "/identity" base URL of the server this account belongs to.
+ */
+private val AccountJson.identityBaseUrl: String
+    get() = settings.environmentUrlData.toEnvironmentUrlsOrDefault().baseIdentityUrl

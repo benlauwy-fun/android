@@ -148,6 +148,7 @@ import com.x8bit.bitwarden.data.vault.repository.model.VaultUnlockData
 import com.x8bit.bitwarden.data.vault.repository.model.VaultUnlockResult
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
@@ -670,20 +671,78 @@ class AuthRepositoryTest {
     }
 
     @Test
-    fun `refreshAccessTokenSynchronously returns failure if refreshTokenSynchronously fails`() =
+    fun `refreshAccessTokenSynchronously fails without a request if account is missing`() =
         runTest {
+            fakeAuthDiskSource.userState = SINGLE_USER_STATE_1.copy(accounts = emptyMap())
+            fakeAuthDiskSource.storeAccountTokens(
+                userId = USER_ID_1,
+                accountTokens = ACCOUNT_TOKENS_1,
+            )
+
+            assertTrue(repository.refreshAccessTokenSynchronously(USER_ID_1).isFailure)
+
+            coVerify(exactly = 0) {
+                identityService.refreshTokenSynchronously(
+                    refreshToken = any(),
+                    identityBaseUrl = any(),
+                )
+            }
+        }
+
+    @Test
+    fun `refreshAccessTokenSynchronously uses the identity URL of the account's environment`() =
+        runTest {
+            val selfHostedEnvironment = EnvironmentUrlDataJson(base = "https://vault.example.com")
+            fakeAuthDiskSource.userState = SINGLE_USER_STATE_1.copy(
+                accounts = mapOf(
+                    USER_ID_1 to ACCOUNT_1.copy(
+                        settings = AccountJson.Settings(environmentUrlData = selfHostedEnvironment),
+                    ),
+                ),
+            )
             fakeAuthDiskSource.storeAccountTokens(
                 userId = USER_ID_1,
                 accountTokens = ACCOUNT_TOKENS_1,
             )
             coEvery {
-                identityService.refreshTokenSynchronously(REFRESH_TOKEN)
+                identityService.refreshTokenSynchronously(
+                    refreshToken = REFRESH_TOKEN,
+                    identityBaseUrl = "https://vault.example.com/identity",
+                )
+            } returns Throwable("Fail").asFailure()
+
+            repository.refreshAccessTokenSynchronously(USER_ID_1)
+
+            coVerify(exactly = 1) {
+                identityService.refreshTokenSynchronously(
+                    refreshToken = REFRESH_TOKEN,
+                    identityBaseUrl = "https://vault.example.com/identity",
+                )
+            }
+        }
+
+    @Test
+    fun `refreshAccessTokenSynchronously returns failure if refreshTokenSynchronously fails`() =
+        runTest {
+            fakeAuthDiskSource.userState = SINGLE_USER_STATE_1
+            fakeAuthDiskSource.storeAccountTokens(
+                userId = USER_ID_1,
+                accountTokens = ACCOUNT_TOKENS_1,
+            )
+            coEvery {
+                identityService.refreshTokenSynchronously(
+                    refreshToken = REFRESH_TOKEN,
+                    identityBaseUrl = "https://identity.bitwarden.com",
+                )
             } returns Throwable("Fail").asFailure()
 
             assertTrue(repository.refreshAccessTokenSynchronously(USER_ID_1).isFailure)
 
             coVerify(exactly = 1) {
-                identityService.refreshTokenSynchronously(REFRESH_TOKEN)
+                identityService.refreshTokenSynchronously(
+                    refreshToken = REFRESH_TOKEN,
+                    identityBaseUrl = "https://identity.bitwarden.com",
+                )
             }
         }
 
@@ -697,13 +756,19 @@ class AuthRepositoryTest {
                 accountTokens = ACCOUNT_TOKENS_1,
             )
             coEvery {
-                identityService.refreshTokenSynchronously(REFRESH_TOKEN)
+                identityService.refreshTokenSynchronously(
+                    refreshToken = REFRESH_TOKEN,
+                    identityBaseUrl = "https://identity.bitwarden.com",
+                )
             } returns RefreshTokenResponseJson.Error(error = "invalid_grant").asSuccess()
 
             assertTrue(repository.refreshAccessTokenSynchronously(USER_ID_1).isFailure)
 
             coVerify(exactly = 1) {
-                identityService.refreshTokenSynchronously(REFRESH_TOKEN)
+                identityService.refreshTokenSynchronously(
+                    refreshToken = REFRESH_TOKEN,
+                    identityBaseUrl = "https://identity.bitwarden.com",
+                )
                 userLogoutManager.softLogout(userId = USER_ID_1, reason = LogoutReason.InvalidGrant)
             }
         }
@@ -718,13 +783,19 @@ class AuthRepositoryTest {
                 accountTokens = ACCOUNT_TOKENS_1,
             )
             coEvery {
-                identityService.refreshTokenSynchronously(REFRESH_TOKEN)
+                identityService.refreshTokenSynchronously(
+                    refreshToken = REFRESH_TOKEN,
+                    identityBaseUrl = "https://identity.bitwarden.com",
+                )
             } returns RefreshTokenResponseJson.Forbidden(error = Throwable("Fail!")).asSuccess()
 
             assertTrue(repository.refreshAccessTokenSynchronously(USER_ID_1).isFailure)
 
             coVerify(exactly = 1) {
-                identityService.refreshTokenSynchronously(REFRESH_TOKEN)
+                identityService.refreshTokenSynchronously(
+                    refreshToken = REFRESH_TOKEN,
+                    identityBaseUrl = "https://identity.bitwarden.com",
+                )
                 userLogoutManager.softLogout(
                     userId = USER_ID_1,
                     reason = LogoutReason.RefreshForbidden,
@@ -742,13 +813,19 @@ class AuthRepositoryTest {
                 accountTokens = ACCOUNT_TOKENS_1,
             )
             coEvery {
-                identityService.refreshTokenSynchronously(REFRESH_TOKEN)
+                identityService.refreshTokenSynchronously(
+                    refreshToken = REFRESH_TOKEN,
+                    identityBaseUrl = "https://identity.bitwarden.com",
+                )
             } returns RefreshTokenResponseJson.Unauthorized(error = Throwable("Fail!")).asSuccess()
 
             assertTrue(repository.refreshAccessTokenSynchronously(USER_ID_1).isFailure)
 
             coVerify(exactly = 1) {
-                identityService.refreshTokenSynchronously(REFRESH_TOKEN)
+                identityService.refreshTokenSynchronously(
+                    refreshToken = REFRESH_TOKEN,
+                    identityBaseUrl = "https://identity.bitwarden.com",
+                )
                 userLogoutManager.softLogout(
                     userId = USER_ID_1,
                     reason = LogoutReason.RefreshUnauthorized,
@@ -769,7 +846,10 @@ class AuthRepositoryTest {
         )
         fakeAuthDiskSource.userState = SINGLE_USER_STATE_1
         coEvery {
-            identityService.refreshTokenSynchronously(REFRESH_TOKEN)
+            identityService.refreshTokenSynchronously(
+                refreshToken = REFRESH_TOKEN,
+                identityBaseUrl = "https://identity.bitwarden.com",
+            )
         } returns REFRESH_TOKEN_RESPONSE_JSON.asSuccess()
 
         val result = repository.refreshAccessTokenSynchronously(USER_ID_1)
@@ -780,7 +860,10 @@ class AuthRepositoryTest {
             accountTokens = updatedAccountTokens,
         )
         coVerify(exactly = 1) {
-            identityService.refreshTokenSynchronously(REFRESH_TOKEN)
+            identityService.refreshTokenSynchronously(
+                refreshToken = REFRESH_TOKEN,
+                identityBaseUrl = "https://identity.bitwarden.com",
+            )
         }
     }
 
@@ -2250,6 +2333,13 @@ class AuthRepositoryTest {
             assertEquals(SINGLE_USER_STATE_2, userStateDuringUnlock)
             // The new user must already be saved as the active user when the KDF is updated.
             assertEquals(MULTI_USER_STATE, userStateDuringKdfUpdate)
+            // The pending account addition must be cleared before the KDF update so the new
+            // user's access token is available for the request.
+            coVerifyOrder {
+                userStateManager.hasPendingAccountAddition = false
+                kdfManager.updateKdfToMinimumsIfNeeded(userId = USER_ID_1, password = PASSWORD)
+                vaultRepository.syncIfNecessary()
+            }
             coVerify(exactly = 1) {
                 kdfManager.updateKdfToMinimumsIfNeeded(userId = USER_ID_1, password = PASSWORD)
             }
