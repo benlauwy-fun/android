@@ -35,7 +35,6 @@ import io.mockk.verify
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 
@@ -393,6 +392,31 @@ class AutofillParserTests {
         every { assistStructure.windowNodeCount } returns 1
         every { assistStructure.getWindowNodeAt(0) } returns loginWindowNode
         every { any<AutofillView>().buildUriOrNull(null) } returns null
+        val loginAutofillView = AutofillView.Login.Username(
+            data = AutofillView.Data(
+                autofillId = loginAutofillId,
+                autofillOptions = emptyList(),
+                autofillType = AUTOFILL_TYPE,
+                isFocused = true,
+                textValue = null,
+                hasPasswordTerms = false,
+                website = null,
+            ),
+        )
+        every {
+            loginViewNode.toAutofillView(
+                parentWebsite = any(),
+                isIdentityAutofillEnabled = any(),
+            )
+        } returns loginAutofillView
+        val expected = AutofillRequest.Fillable(
+            ignoreAutofillIds = emptyList(),
+            inlinePresentationSpecs = inlinePresentationSpecs,
+            maxInlineSuggestionsCount = MAX_INLINE_SUGGESTION_COUNT,
+            packageName = null,
+            partition = AutofillPartition.Login(views = listOf(loginAutofillView)),
+            uri = null,
+        )
 
         // Test
         val actual = parser.parse(
@@ -401,7 +425,10 @@ class AutofillParserTests {
         )
 
         // Verify
-        assertNull((actual as? AutofillRequest.Fillable)?.packageName)
+        assertEquals(expected, actual)
+        verify(exactly = 1) {
+            loginAutofillView.buildUriOrNull(null)
+        }
         verify(exactly = 0) {
             trustedBrowserManager.isTrustedBrowser(packageName = any())
             any<AutofillView>().buildUriOrNull(ID_PACKAGE)
