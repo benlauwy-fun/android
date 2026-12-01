@@ -56,8 +56,12 @@ interface IdentityService {
      * Synchronously makes a request to get refresh the access token.
      *
      * @param refreshToken The refresh token needed to obtain a new token.
+     * @param identityBaseUrl The "/identity" base URL of the server that issued the token.
      */
-    fun refreshTokenSynchronously(refreshToken: String): Result<RefreshTokenResponseJson>
+    fun refreshTokenSynchronously(
+        refreshToken: String,
+        identityBaseUrl: String,
+    ): Result<RefreshTokenResponseJson>
 
     /**
      * Send a verification email.
