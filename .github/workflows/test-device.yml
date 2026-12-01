@@ -33,7 +33,7 @@ jobs:
           persist-credentials: false
 
       - name: Log in to Azure
-        uses: bitwarden/gh-actions/azure-login@main
+        uses: bitwarden/gh-actions/azure-login@efda41013b58fed87cdda0edc8cb085dbc119405 # main
         with:
           subscription_id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
           tenant_id: ${{ secrets.AZURE_TENANT_ID }}
@@ -41,13 +41,13 @@ jobs:
 
       - name: Get Azure Key Vault secrets
         id: get-kv-secrets
-        uses: bitwarden/gh-actions/get-keyvault-secrets@main
+        uses: bitwarden/gh-actions/get-keyvault-secrets@efda41013b58fed87cdda0edc8cb085dbc119405 # main
         with:
           keyvault: gh-org-bitwarden
           secrets: "seederapi-us-sh-ci-username,seederapi-us-sh-ci-password"
 
       - name: Log out from Azure
-        uses: bitwarden/gh-actions/azure-logout@main
+        uses: bitwarden/gh-actions/azure-logout@efda41013b58fed87cdda0edc8cb085dbc119405 # main
 
       # Secrets are checked before the build so a missing one fails in seconds, not after the build.
       - name: Check secrets and build the Seeder token

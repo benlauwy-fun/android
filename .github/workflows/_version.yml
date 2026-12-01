@@ -68,7 +68,7 @@ jobs:
       version_number: ${{ steps.calc-version-number.outputs.version_number }}
     steps:
       - name: Log inputs to job summary
-        uses: bitwarden/android/.github/actions/log-inputs@main
+        uses: bitwarden/android/.github/actions/log-inputs@08d784131f92173a988e9fe258b8af22e6361eed # main
         with:
           inputs: "${{ toJson(inputs) }}"
 
