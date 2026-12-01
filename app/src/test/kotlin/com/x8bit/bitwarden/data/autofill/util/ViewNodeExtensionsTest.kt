@@ -1306,6 +1306,17 @@ class ViewNodeExtensionsTest {
     }
 
     @Test
+    fun `website should return null when scheme is an android app scheme`() {
+        every { viewNode.webDomain } returns "com.example.bank"
+
+        listOf("androidapp", "AndroidApp").forEach { webScheme ->
+            every { viewNode.webScheme } returns webScheme
+
+            assertNull(viewNode.website)
+        }
+    }
+
+    @Test
     fun `website should return null when domain is null`() {
         // Setup
         val webDomain = null

@@ -66,7 +66,7 @@ fun String.toUriOrNull(): URI? =
  * Whether this [String] represents an android app URI.
  */
 fun String.isAndroidApp(): Boolean =
-    this.startsWith(ANDROID_APP_PROTOCOL)
+    this.startsWith(prefix = ANDROID_APP_PROTOCOL, ignoreCase = true)
 
 /**
  * Whether this [String] starts with an http or https protocol.
@@ -79,24 +79,6 @@ fun String.hasHttpProtocol(): Boolean =
  */
 fun String.isIpAddress(): Boolean =
     this.matches(IP_ADDRESS_WITH_OPTIONAL_PORT)
-
-/**
- * Try and extract the web host from this [String] if it represents an Android app.
- */
-fun String.getWebHostFromAndroidUriOrNull(): String? =
-    if (this.isAndroidApp()) {
-        val components = this
-            .replace(ANDROID_APP_PROTOCOL, "")
-            .split('.')
-
-        if (components.size > 1) {
-            "${components[1]}.${components[0]}"
-        } else {
-            null
-        }
-    } else {
-        null
-    }
 
 /**
  * Extract the domain name from this [String] if possible, otherwise return null.

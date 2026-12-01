@@ -12,7 +12,6 @@ import com.x8bit.bitwarden.data.platform.repository.SettingsRepository
 import com.x8bit.bitwarden.data.platform.util.getDomainOrNull
 import com.x8bit.bitwarden.data.platform.util.getHostOrNull
 import com.x8bit.bitwarden.data.platform.util.getHostWithPortOrNull
-import com.x8bit.bitwarden.data.platform.util.getWebHostFromAndroidUriOrNull
 import com.x8bit.bitwarden.data.platform.util.hasPort
 import com.x8bit.bitwarden.data.platform.util.isAndroidApp
 import com.x8bit.bitwarden.data.vault.repository.VaultRepository
@@ -191,7 +190,6 @@ class CipherMatchingManagerTest {
         mockkStatic(
             String::isAndroidApp,
             String::getDomainOrNull,
-            String::getWebHostFromAndroidUriOrNull,
         )
         cipherMatchingManager = CipherMatchingManagerImpl(
             resourceCacheManager = resourceCacheManager,
@@ -205,7 +203,6 @@ class CipherMatchingManagerTest {
         unmockkStatic(
             String::isAndroidApp,
             String::getDomainOrNull,
-            String::getWebHostFromAndroidUriOrNull,
         )
     }
 
@@ -240,11 +237,10 @@ class CipherMatchingManagerTest {
         runTest {
             // Setup
             val uri = "google.com"
+            // Host matching never crosses between app and web URIs.
             val expected = listOf(
                 defaultMatchCipher,
                 exactMatchCipher,
-                hostMatchCipher,
-                hostNoPortMatchCipher,
                 regexMatchCipher,
                 startsWithMatchCipher,
             )
@@ -269,13 +265,9 @@ class CipherMatchingManagerTest {
         runTest {
             // Setup
             val uri = "difficultToMatch.com"
-            // The default cipher only has a fuzzy match
-            // and therefore is at the end of the list.
+            // No web host is derived from the app URI, so only the regex cipher matches.
             val expected = listOf(
-                hostMatchCipher,
-                hostNoPortMatchCipher,
                 regexMatchCipher,
-                defaultMatchCipher,
             )
             setupMocksForMatchingCiphers(
                 isAndroidApp = true,
@@ -360,7 +352,6 @@ class CipherMatchingManagerTest {
             with(uri) {
                 every { isAndroidApp() } returns false
                 every { getDomainOrNull(resourceCacheManager = resourceCacheManager) } returns this
-                every { getWebHostFromAndroidUriOrNull() } returns null
             }
 
             // Test
@@ -372,6 +363,242 @@ class CipherMatchingManagerTest {
             // Verify
             assertEquals(emptyList<CipherListView>(), actual)
         }
+
+    @Suppress("MaxLineLength")
+    @Test
+    fun `filterCiphersForMatches should not match an app login to a website with the same base domain`() =
+        runTest {
+            setupPublicSuffixes()
+            val cipher = createLoginCipher(uri = "androidapp://com.kraken.trade")
+
+            val actual = cipherMatchingManager.filterCiphersForMatches(
+                cipherListViews = listOf(cipher),
+                matchUri = "https://kraken.trade",
+            )
+
+            assertEquals(emptyList<CipherListView>(), actual)
+        }
+
+    @Test
+    fun `filterCiphersForMatches should not host match a website login to an app with that name`() =
+        runTest {
+            setupPublicSuffixes()
+            val cipher = createLoginCipher(
+                uri = "https://accounts.example.com",
+                match = UriMatchType.HOST,
+            )
+
+            val actual = cipherMatchingManager.filterCiphersForMatches(
+                cipherListViews = listOf(cipher),
+                matchUri = "androidapp://accounts.example.com",
+            )
+
+            assertEquals(emptyList<CipherListView>(), actual)
+        }
+
+    @Test
+    fun `filterCiphersForMatches should not host match an app login to a website with that host`() =
+        runTest {
+            setupPublicSuffixes()
+            val cipher = createLoginCipher(
+                uri = "androidapp://accounts.example.com",
+                match = UriMatchType.HOST,
+            )
+
+            val actual = cipherMatchingManager.filterCiphersForMatches(
+                cipherListViews = listOf(cipher),
+                matchUri = "https://accounts.example.com",
+            )
+
+            assertEquals(emptyList<CipherListView>(), actual)
+        }
+
+    @Test
+    fun `filterCiphersForMatches should not match a mixed case app login to a website`() =
+        runTest {
+            setupPublicSuffixes()
+            val ciphers = listOf(
+                createLoginCipher(uri = "AndroidApp://com.kraken.trade"),
+                createLoginCipher(
+                    uri = "ANDROIDAPP://accounts.example.com",
+                    match = UriMatchType.HOST,
+                ),
+            )
+
+            assertEquals(
+                emptyList<CipherListView>(),
+                cipherMatchingManager.filterCiphersForMatches(
+                    cipherListViews = ciphers,
+                    matchUri = "https://kraken.trade",
+                ),
+            )
+            assertEquals(
+                emptyList<CipherListView>(),
+                cipherMatchingManager.filterCiphersForMatches(
+                    cipherListViews = ciphers,
+                    matchUri = "https://accounts.example.com",
+                ),
+            )
+        }
+
+    @Test
+    fun `filterCiphersForMatches should not derive a website from an app package name`() =
+        runTest {
+            setupPublicSuffixes()
+            mutableDomainsStateFlow.value = DataState.Loaded(
+                DomainsData(
+                    equivalentDomains = emptyList(),
+                    globalEquivalentDomains = listOf(
+                        DomainsData.GlobalEquivalentDomain(
+                            isExcluded = false,
+                            domains = listOf("google.com", "youtube.com"),
+                            type = 0,
+                        ),
+                    ),
+                ),
+            )
+            val ciphers = listOf(
+                createLoginCipher(uri = "https://accounts.google.com"),
+                createLoginCipher(uri = "https://youtube.com"),
+                createLoginCipher(uri = "google.com"),
+            )
+
+            val actual = cipherMatchingManager.filterCiphersForMatches(
+                cipherListViews = ciphers,
+                matchUri = "androidapp://com.google.flashlight",
+            )
+
+            assertEquals(emptyList<CipherListView>(), actual)
+        }
+
+    @Test
+    fun `filterCiphersForMatches should match an app login saved for that exact app`() =
+        runTest {
+            setupPublicSuffixes()
+            val matchingCipher = createLoginCipher(uri = "androidapp://com.google.flashlight")
+            val ciphers = listOf(
+                matchingCipher,
+                createLoginCipher(uri = "androidapp://com.google.android.gm"),
+            )
+
+            val actual = cipherMatchingManager.filterCiphersForMatches(
+                cipherListViews = ciphers,
+                matchUri = "androidapp://com.google.flashlight",
+            )
+
+            assertEquals(listOf(matchingCipher), actual)
+        }
+
+    @Test
+    fun `filterCiphersForMatches should host match an app login saved for that exact app`() =
+        runTest {
+            setupPublicSuffixes()
+            val matchingCipher = createLoginCipher(
+                uri = "androidapp://com.google.flashlight",
+                match = UriMatchType.HOST,
+            )
+            val ciphers = listOf(
+                matchingCipher,
+                createLoginCipher(
+                    uri = "androidapp://com.google.android.gm",
+                    match = UriMatchType.HOST,
+                ),
+            )
+
+            val actual = cipherMatchingManager.filterCiphersForMatches(
+                cipherListViews = ciphers,
+                matchUri = "androidapp://com.google.flashlight",
+            )
+
+            assertEquals(listOf(matchingCipher), actual)
+        }
+
+    @Test
+    fun `filterCiphersForMatches should match apps and websites linked by equivalent domains`() =
+        runTest {
+            setupPublicSuffixes()
+            mutableDomainsStateFlow.value = DataState.Loaded(
+                DomainsData(
+                    equivalentDomains = listOf(
+                        listOf("androidapp://com.examplepay.app", "examplepay.com"),
+                    ),
+                    globalEquivalentDomains = emptyList(),
+                ),
+            )
+            val webCipher = createLoginCipher(uri = "https://www.examplepay.com")
+            val appCipher = createLoginCipher(uri = "androidapp://com.examplepay.app")
+
+            assertEquals(
+                listOf(webCipher, appCipher),
+                cipherMatchingManager.filterCiphersForMatches(
+                    cipherListViews = listOf(webCipher, appCipher),
+                    matchUri = "androidapp://com.examplepay.app",
+                ),
+            )
+            assertEquals(
+                listOf(webCipher, appCipher),
+                cipherMatchingManager.filterCiphersForMatches(
+                    cipherListViews = listOf(webCipher, appCipher),
+                    matchUri = "https://login.examplepay.com",
+                ),
+            )
+            assertEquals(
+                emptyList<CipherListView>(),
+                cipherMatchingManager.filterCiphersForMatches(
+                    cipherListViews = listOf(webCipher, appCipher),
+                    matchUri = "androidapp://com.examplepay.rewards",
+                ),
+            )
+        }
+
+    @Test
+    fun `filterCiphersForMatches should ignore excluded global equivalent domains`() =
+        runTest {
+            setupPublicSuffixes()
+            mutableDomainsStateFlow.value = DataState.Loaded(
+                DomainsData(
+                    equivalentDomains = emptyList(),
+                    globalEquivalentDomains = listOf(
+                        DomainsData.GlobalEquivalentDomain(
+                            isExcluded = true,
+                            domains = listOf("google.com", "youtube.com"),
+                            type = 0,
+                        ),
+                    ),
+                ),
+            )
+            val googleCipher = createLoginCipher(uri = "https://accounts.google.com")
+            val youtubeCipher = createLoginCipher(uri = "https://youtube.com")
+
+            val actual = cipherMatchingManager.filterCiphersForMatches(
+                cipherListViews = listOf(googleCipher, youtubeCipher),
+                matchUri = "https://mail.google.com",
+            )
+
+            assertEquals(listOf(googleCipher), actual)
+        }
+
+    private fun setupPublicSuffixes() {
+        every { resourceCacheManager.domainExceptionSuffixes } returns emptyList()
+        every { resourceCacheManager.domainNormalSuffixes } returns listOf("com", "trade")
+        every { resourceCacheManager.domainWildCardSuffixes } returns emptyList()
+    }
+
+    private fun createLoginCipher(
+        uri: String,
+        match: UriMatchType? = null,
+    ): CipherListView {
+        val loginUriView: LoginUriView = mockk {
+            every { this@mockk.match } returns match
+            every { this@mockk.uri } returns uri
+        }
+        val loginListView: LoginListView = mockk {
+            every { uris } returns listOf(loginUriView)
+        }
+        return mockk {
+            every { type } returns CipherListViewType.Login(loginListView)
+        }
+    }
 
     /**
      * Setup mocks for matching the massive list of [ciphers].
@@ -389,9 +616,6 @@ class CipherMatchingManagerTest {
             every { hasPort() } returns hasPort
             every { getHostOrNull() } returns HOST
             every { getHostWithPortOrNull() } returns HOST_WITH_PORT
-            every {
-                getWebHostFromAndroidUriOrNull()
-            } returns ANDROID_APP_WEB_URL.takeIf { isAndroidApp }
         }
         every {
             DEFAULT_LOGIN_VIEW_URI_ONE.getDomainOrNull(resourceCacheManager = resourceCacheManager)
