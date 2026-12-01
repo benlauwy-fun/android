@@ -15,12 +15,16 @@ jobs:
     name: Evaluate SDK Update
     runs-on: ubuntu-24.04
     if: ${{ github.event.pull_request.head.ref == 'sdlc/sdk-update' }}
+    # Claude reads untrusted text (sdk-internal commits, PR comments), so this job holds no token
+    # that can push. Any fix leaves as a git bundle; the push job validates and pushes it.
     permissions:
       id-token: write
       actions: read
-      contents: write
+      contents: read
       packages: read
       pull-requests: write
+    outputs:
+      has_fix: ${{ steps.export.outputs.has_fix }}
 
     steps:
       - name: Skip if this bump was already evaluated
@@ -52,30 +56,19 @@ jobs:
         uses: bitwarden/gh-actions/get-keyvault-secrets@main
         with:
           keyvault: gh-org-bitwarden
-          secrets: "ANTHROPIC-RESPONSE-API-KEY,BW-GHAPP-ID,BW-GHAPP-KEY"
+          secrets: "ANTHROPIC-RESPONSE-API-KEY"
 
       - name: Log out from Azure
         if: steps.gate.outputs.skip == 'false'
         uses: bitwarden/gh-actions/azure-logout@main
 
-      - name: Generate GH App token
-        if: steps.gate.outputs.skip == 'false'
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
-        id: app-token
-        with:
-          client-id: ${{ steps.get-kv-secrets.outputs.BW-GHAPP-ID }}
-          private-key: ${{ steps.get-kv-secrets.outputs.BW-GHAPP-KEY }}
-          permission-contents: write
-          permission-pull-requests: write
-
       - name: Check out repo
         if: steps.gate.outputs.skip == 'false'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          token: ${{ steps.app-token.outputs.token }}
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
-          persist-credentials: true
+          persist-credentials: false
 
       - name: Clone sdk-internal
         if: steps.gate.outputs.skip == 'false'
@@ -95,7 +88,8 @@ jobs:
         continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: ./gradlew app:compileStandardDebugKotlin authenticator:compileDebugKotlin
+        # --no-daemon: a daemon left running would carry this step's environment into Claude's builds.
+        run: ./gradlew --no-daemon app:compileStandardDebugKotlin authenticator:compileDebugKotlin
 
       - name: Verify the SDK artifact reached the Gradle cache
         if: steps.gate.outputs.skip == 'false'
@@ -119,12 +113,28 @@ jobs:
 
           echo "Cached sdk-android $version at $artifact"
 
+      - name: Install subprocess isolation dependencies
+        if: steps.gate.outputs.skip == 'false'
+        # Lets CLAUDE_CODE_SUBPROCESS_ENV_SCRUB run Claude's Bash commands in a separate PID namespace,
+        # mirroring what claude-code-action installs for allowed_non_write_users.
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends bubblewrap socat
+          if [ -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+
       - name: Run Claude Code
         id: claude
         if: steps.gate.outputs.skip == 'false'
         uses: anthropics/claude-code-action@be7b93b1907a4abad570368f3c74b6fe3807510b # v1.0.183
+        env:
+          # Strip the Anthropic key and the OIDC request token from the environment of Claude's Bash commands.
+          CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
         with:
           anthropic_api_key: ${{ steps.get-kv-secrets.outputs.ANTHROPIC-RESPONSE-API-KEY }}
+          # The job token (contents: read) instead of the action's OIDC-minted app token, which can push.
+          github_token: ${{ github.token }}
           allowed_bots: "bw-ghapp"
           bot_id: "178206702"
           bot_name: "bw-ghapp[bot]"
@@ -161,12 +171,14 @@ jobs:
             that nothing needs fixing — the comment is the audit trail that the check ran.
           claude_args: |
             --model opus
-            --allowedTools "Agent,Bash(gh pr diff:*),Bash(git -C * log *),Bash(git -C * show *),Bash(git add:*),Bash(git commit:*),Bash(git log:*),Bash(git show:*),Bash(git diff:*),Bash(grep:*),Bash(./gradlew *),Read,Grep,Glob,Edit,Write,Skill,mcp__github_comment__update_claude_comment"
+            --allowedTools "Agent,Bash(gh pr diff:*),Bash(git -C * log *),Bash(git -C * show *),Bash(git add:*),Bash(git commit:*),Bash(git log:*),Bash(git show:*),Bash(git diff:*),Bash(grep:*),Bash(./gradlew app:compileStandardDebugKotlin authenticator:compileDebugKotlin),Read,Grep,Glob,Edit(**/*.kt),Write(**/*.kt),Skill(evaluating-sdk-internal-updates),Skill(implementing-android-code),Skill(bitwarden-delivery-tools:committing-changes),mcp__github_comment__update_claude_comment"
+            --disallowedTools "Edit(.github/**),Write(.github/**),Edit(gradle/**),Write(gradle/**),Edit(scripts/**),Write(scripts/**),Edit(buildSrc/**),Write(buildSrc/**),Edit(build-logic/**),Write(build-logic/**)"
 
-      - name: Push any resolved fix
+      - name: Export any resolved fix
+        id: export
         if: steps.gate.outputs.skip == 'false'
         env:
-          _BRANCH_NAME: ${{ github.event.pull_request.head.ref }}
+          _HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           # claude-code-action treats the PR head as untrusted and restores these exact paths from
           # origin/main before running Claude, regardless of whether this branch's copy is stale.
@@ -177,13 +189,130 @@ jobs:
             ':!CLAUDE.md' ':!CLAUDE.local.md' ':!.husky'
           )
           if [ -n "$(git status --porcelain -- . "${_TRUSTED_CONFIG_PATHSPEC[@]}")" ]; then
-            echo "::error::Claude left uncommitted changes; nothing was pushed."
+            echo "::error::Claude left uncommitted changes; nothing was exported."
+            # File names are agent-controlled; keep the runner from parsing them as workflow commands.
+            _STOP_TOKEN=$(openssl rand -hex 16)
+            echo "::stop-commands::$_STOP_TOKEN"
             git status --porcelain -- . "${_TRUSTED_CONFIG_PATHSPEC[@]}"
+            echo "::$_STOP_TOKEN::"
             exit 1
           fi
 
-          if git diff --quiet "origin/$_BRANCH_NAME" HEAD; then
+          if [ "$(git rev-parse HEAD)" = "$_HEAD_SHA" ]; then
             echo "No new commits to push."
+            echo "has_fix=false" >> "$GITHUB_OUTPUT"
           else
-            git push origin "HEAD:$_BRANCH_NAME"
+            git bundle create "$RUNNER_TEMP/sdk-fix.bundle" "$_HEAD_SHA..HEAD"
+            echo "has_fix=true" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Upload resolved fix
+        if: steps.export.outputs.has_fix == 'true'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: sdk-fix
+          path: ${{ runner.temp }}/sdk-fix.bundle
+          if-no-files-found: error
+          retention-days: 1
+
+  push:
+    name: Push SDK Update Fix
+    runs-on: ubuntu-24.04
+    needs: evaluate
+    if: ${{ needs.evaluate.outputs.has_fix == 'true' }}
+    permissions:
+      id-token: write
+      contents: read
+
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - name: Download resolved fix
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: sdk-fix
+          path: ${{ runner.temp }}/sdk-fix
+
+      - name: Validate resolved fix
+        env:
+          _HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # The commits come from an agent that read untrusted text, so accept only linear commits
+          # on the PR head that change regular Kotlin source files, nothing in build or CI config.
+          # Commit subjects and file names are agent-controlled; print them with workflow commands disabled.
+          _print_untrusted() {
+            local token
+            token=$(openssl rand -hex 16)
+            echo "::stop-commands::$token"
+            "$@"
+            echo "::$token::"
+          }
+
+          _BUNDLE="$RUNNER_TEMP/sdk-fix/sdk-fix.bundle"
+          git bundle verify --quiet "$_BUNDLE"
+          git fetch --no-tags "$_BUNDLE" HEAD:refs/sdk-fix/head
+
+          if ! git merge-base --is-ancestor "$_HEAD_SHA" refs/sdk-fix/head; then
+            echo "::error::The fix does not build on the PR head; nothing was pushed."
+            exit 1
+          fi
+          if [ -n "$(git rev-list --merges "$_HEAD_SHA..refs/sdk-fix/head")" ]; then
+            echo "::error::The fix contains merge commits; nothing was pushed."
+            exit 1
+          fi
+
+          _REJECTED=$(git -c core.quotePath=true log --no-renames --format= --raw "$_HEAD_SHA..refs/sdk-fix/head" |
+            awk -F '\t' '{
+              split($1, m, " "); old = substr(m[1], 2); new = m[2]; path = $2
+              ok_mode = (old == "100644" || old == "000000") && (new == "100644" || new == "000000")
+              ok_path = path ~ /^[^"]*\.kt$/ && path !~ /^(\.github|\.claude|gradle|scripts|buildSrc|build-logic)\//
+              if (!(ok_mode && ok_path)) print
+            }')
+          if [ -n "$_REJECTED" ]; then
+            echo "::error::The fix changes files outside Kotlin sources; nothing was pushed."
+            _print_untrusted echo "$_REJECTED"
+            exit 1
+          fi
+
+          _print_untrusted git log --oneline --stat "$_HEAD_SHA..refs/sdk-fix/head"
+
+      - name: Log in to Azure
+        uses: bitwarden/gh-actions/azure-login@main
+        with:
+          subscription_id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          tenant_id: ${{ secrets.AZURE_TENANT_ID }}
+          client_id: ${{ secrets.AZURE_CLIENT_ID }}
+
+      - name: Get Azure Key Vault secrets
+        id: get-kv-secrets
+        uses: bitwarden/gh-actions/get-keyvault-secrets@main
+        with:
+          keyvault: gh-org-bitwarden
+          secrets: "BW-GHAPP-ID,BW-GHAPP-KEY"
+
+      - name: Log out from Azure
+        uses: bitwarden/gh-actions/azure-logout@main
+
+      - name: Generate GH App token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        id: app-token
+        with:
+          client-id: ${{ steps.get-kv-secrets.outputs.BW-GHAPP-ID }}
+          private-key: ${{ steps.get-kv-secrets.outputs.BW-GHAPP-KEY }}
+          permission-contents: write
+
+      - name: Push resolved fix
+        env:
+          _BRANCH_NAME: ${{ github.event.pull_request.head.ref }}
+          _REPO: ${{ github.repository }}
+          _TOKEN: ${{ steps.app-token.outputs.token }}
+          _HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        # The lease rejects the push unless the branch is still exactly at the PR head this run evaluated,
+        # so a branch that moved (including a rewind) is never overwritten or fast-forwarded past.
+        run: |
+          git push --force-with-lease="refs/heads/$_BRANCH_NAME:$_HEAD_SHA" \
+            "https://x-access-token:${_TOKEN}@github.com/${_REPO}.git" "refs/sdk-fix/head:refs/heads/$_BRANCH_NAME"
