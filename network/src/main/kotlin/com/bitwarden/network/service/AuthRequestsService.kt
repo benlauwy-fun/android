@@ -20,6 +20,9 @@ interface AuthRequestsService {
 
     /**
      * Updates an approval request.
+     *
+     * @param key The user key wrapped for the requester. Must be `null` when declining, so the
+     * key never leaves the device for a request the user did not approve.
      */
     suspend fun updateAuthRequest(
         requestId: String,

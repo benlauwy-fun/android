@@ -5,6 +5,8 @@ import kotlinx.serialization.Serializable
 
 /**
  * Request body for updating an auth request.
+ *
+ * @property key The user key wrapped for the requester; `null` (omitted) when declining.
  */
 @Serializable
 data class AuthRequestUpdateRequestJson(
