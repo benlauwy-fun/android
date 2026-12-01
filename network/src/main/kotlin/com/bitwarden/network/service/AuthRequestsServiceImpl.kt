@@ -22,7 +22,7 @@ internal class AuthRequestsServiceImpl(
 
     override suspend fun updateAuthRequest(
         requestId: String,
-        key: String,
+        key: String?,
         masterPasswordHash: String?,
         deviceId: String,
         isApproved: Boolean,

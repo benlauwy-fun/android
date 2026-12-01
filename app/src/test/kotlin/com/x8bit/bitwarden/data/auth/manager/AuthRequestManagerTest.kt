@@ -1262,7 +1262,7 @@ class AuthRequestManagerTest {
     }
 
     @Test
-    fun `updateAuthRequest should return failure when sdk returns failure`() = runTest {
+    fun `updateAuthRequest approve should return failure when sdk returns failure`() = runTest {
         val error = Throwable("Fail")
         coEvery {
             vaultSdkSource.getAuthRequestKey(publicKey = PUBLIC_KEY, userId = USER_ID)
@@ -1273,7 +1273,7 @@ class AuthRequestManagerTest {
             requestId = "requestId",
             masterPasswordHash = "masterPasswordHash",
             publicKey = PUBLIC_KEY,
-            isApproved = false,
+            isApproved = true,
         )
 
         coVerify(exactly = 1) {
@@ -1283,7 +1283,7 @@ class AuthRequestManagerTest {
     }
 
     @Test
-    fun `updateAuthRequest should return failure when service returns failure`() = runTest {
+    fun `updateAuthRequest approve should return failure when service returns failure`() = runTest {
         val requestId = "requestId"
         val passwordHash = "masterPasswordHash"
         val encodedKey = "encodedKey"
@@ -1297,7 +1297,7 @@ class AuthRequestManagerTest {
                 masterPasswordHash = null,
                 key = encodedKey,
                 deviceId = UNIQUE_APP_ID,
-                isApproved = false,
+                isApproved = true,
             )
         } returns error.asFailure()
         fakeAuthDiskSource.userState = SINGLE_USER_STATE
@@ -1306,7 +1306,7 @@ class AuthRequestManagerTest {
             requestId = requestId,
             masterPasswordHash = passwordHash,
             publicKey = PUBLIC_KEY,
-            isApproved = false,
+            isApproved = true,
         )
 
         coVerify(exactly = 1) {
@@ -1316,7 +1316,7 @@ class AuthRequestManagerTest {
     }
 
     @Test
-    fun `updateAuthRequest should return success when service & sdk return success`() = runTest {
+    fun `updateAuthRequest approve should return success when service & sdk succeed`() = runTest {
         val requestId = "requestId"
         val passwordHash = "masterPasswordHash"
         val encodedKey = "encodedKey"
@@ -1356,7 +1356,7 @@ class AuthRequestManagerTest {
                 masterPasswordHash = null,
                 key = encodedKey,
                 deviceId = UNIQUE_APP_ID,
-                isApproved = false,
+                isApproved = true,
             )
         } returns responseJson.asSuccess()
         fakeAuthDiskSource.userState = SINGLE_USER_STATE
@@ -1365,7 +1365,7 @@ class AuthRequestManagerTest {
             requestId = requestId,
             masterPasswordHash = passwordHash,
             publicKey = PUBLIC_KEY,
-            isApproved = false,
+            isApproved = true,
         )
 
         coVerify(exactly = 1) {
@@ -1375,11 +1375,75 @@ class AuthRequestManagerTest {
                 masterPasswordHash = null,
                 key = encodedKey,
                 deviceId = UNIQUE_APP_ID,
-                isApproved = false,
+                isApproved = true,
             )
         }
         assertEquals(expected, result)
     }
+
+    @Test
+    fun `updateAuthRequest decline should not wrap the user key and should send a null key`() =
+        runTest {
+            val requestId = "requestId"
+            val responseJson = AuthRequestsResponseJson.AuthRequest(
+                id = requestId,
+                publicKey = PUBLIC_KEY,
+                platform = "Android",
+                ipAddress = "192.168.0.1",
+                key = null,
+                masterPasswordHash = null,
+                creationDate = Instant.parse("2024-09-13T00:00:00Z"),
+                responseDate = null,
+                requestApproved = false,
+                originUrl = "www.bitwarden.com",
+            )
+            val expected = AuthRequestResult.Success(
+                authRequest = AuthRequest(
+                    id = requestId,
+                    publicKey = PUBLIC_KEY,
+                    platform = "Android",
+                    ipAddress = "192.168.0.1",
+                    key = null,
+                    masterPasswordHash = null,
+                    creationDate = Instant.parse("2024-09-13T00:00:00Z"),
+                    responseDate = null,
+                    requestApproved = false,
+                    originUrl = "www.bitwarden.com",
+                    fingerprint = "",
+                ),
+            )
+            coEvery {
+                authRequestsService.updateAuthRequest(
+                    requestId = requestId,
+                    masterPasswordHash = null,
+                    key = null,
+                    deviceId = UNIQUE_APP_ID,
+                    isApproved = false,
+                )
+            } returns responseJson.asSuccess()
+            fakeAuthDiskSource.userState = SINGLE_USER_STATE
+
+            val result = repository.updateAuthRequest(
+                requestId = requestId,
+                masterPasswordHash = "masterPasswordHash",
+                publicKey = PUBLIC_KEY,
+                isApproved = false,
+            )
+
+            coVerify(exactly = 0) {
+                vaultSdkSource.getAuthRequestKey(publicKey = any(), userId = any())
+            }
+            coVerify(exactly = 1) {
+                authRequestsService.updateAuthRequest(
+                    requestId = requestId,
+                    masterPasswordHash = null,
+                    key = null,
+                    deviceId = UNIQUE_APP_ID,
+                    isApproved = false,
+                )
+            }
+            assertEquals(expected, result)
+        }
 
     @Test
     fun `getAuthRequestsWithUpdates should re-read on a push and ignore a non-active user push`() =

@@ -5,8 +5,11 @@ import com.bitwarden.network.api.AuthenticatedAuthRequestsApi
 import com.bitwarden.network.base.BaseServiceTest
 import com.bitwarden.network.model.AuthRequestsResponseJson
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import okhttp3.mockwebserver.MockResponse
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import retrofit2.create
@@ -77,6 +80,23 @@ class AuthRequestsServiceTest : BaseServiceTest() {
         )
         assertEquals(AUTH_REQUEST_RESPONSE.asSuccess(), actual)
     }
+
+    @Test
+    fun `updateAuthRequest with a null key should omit the key from the request body`() =
+        runTest {
+            val response = MockResponse().setBody(AUTH_REQUEST_RESPONSE_JSON).setResponseCode(200)
+            server.enqueue(response)
+            service.updateAuthRequest(
+                requestId = "userId",
+                deviceId = "deviceId",
+                key = null,
+                masterPasswordHash = null,
+                isApproved = false,
+            )
+            val body = json.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+            assertFalse(body.containsKey("key"))
+            assertEquals(JsonPrimitive(false), body["requestApproved"])
+        }
 
     @Test
     fun `getAuthRequest when request response is Failure should return Failure`() = runTest {
