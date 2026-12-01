@@ -28,14 +28,13 @@ internal class AccessibilityParserImpl(
             }
             .filterNot { it.isInNestedFrame }
         val passwordNodes = nodes.filter { it.isPassword && it.isVisibleToUser }
-        // Invisible text fields stay in the list so that an invisible username is skipped rather
-        // than replaced by the field that precedes it.
-        val usernameCandidateNodes = nodes.filterNot { it.isPassword && !it.isVisibleToUser }
         return FillableFields(
+            // Invisible fields stay in allNodes so that an invisible username is skipped rather
+            // than replaced by the field that precedes it.
             usernameField = accessibilityNodeInfoManager
                 .findUsernameAccessibilityNodeInfo(
                     uri = uri,
-                    allNodes = usernameCandidateNodes,
+                    allNodes = nodes,
                     passwordNodes = passwordNodes,
                 )
                 ?.takeIf { it.isVisibleToUser },
