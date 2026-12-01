@@ -134,6 +134,7 @@ import com.x8bit.bitwarden.data.auth.repository.util.updateMasterPasswordUnlock
 import com.x8bit.bitwarden.data.auth.util.YubiKeyResult
 import com.x8bit.bitwarden.data.auth.util.toSdkParams
 import com.x8bit.bitwarden.data.platform.datasource.disk.util.FakeSettingsDiskSource
+import com.x8bit.bitwarden.data.platform.error.AccountConflictException
 import com.x8bit.bitwarden.data.platform.error.NoActiveUserException
 import com.x8bit.bitwarden.data.platform.manager.FeatureFlagManager
 import com.x8bit.bitwarden.data.platform.manager.LogsManager
@@ -148,6 +149,7 @@ import com.x8bit.bitwarden.data.vault.repository.model.VaultUnlockData
 import com.x8bit.bitwarden.data.vault.repository.model.VaultUnlockResult
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
@@ -190,6 +192,7 @@ class AuthRepositoryTest {
         every { vaultUnlockDataStateFlow } returns mutableVaultUnlockDataStateFlow
         every { deleteVaultData(any()) } just runs
         every { isActiveUserUnlockingFlow } returns mutableIsActiveUserUnlockingFlow
+        every { lockVault(userId = any(), isUserInitiated = any()) } just runs
     }
     private val fakeAuthDiskSource = FakeAuthDiskSource()
     private val fakeSettingsDiskSource = FakeSettingsDiskSource()
@@ -2066,6 +2069,123 @@ class AuthRepositoryTest {
                 userStateManager.hasPendingAccountAddition = false
                 settingsRepository.setDefaultsIfNecessary(userId = USER_ID_1)
             }
+        }
+
+    @Suppress("MaxLineLength")
+    @Test
+    fun `login get token succeeds with the user ID of an existing account from another server should return Error and not replace the account`() =
+        runTest {
+            fakeAuthDiskSource.userState = SINGLE_USER_STATE_2
+            val successResponse = GET_TOKEN_WITH_ACCOUNT_KEYS_RESPONSE_SUCCESS
+            coEvery {
+                authSdkSource.preLogin(email = EMAIL)
+            } returns PRE_LOGIN_SDK_SUCCESS.asSuccess()
+            coEvery {
+                identityService.getToken(
+                    email = EMAIL,
+                    authModel = IdentityTokenAuthModel.MasterPassword(
+                        username = EMAIL,
+                        password = PASSWORD_HASH,
+                    ),
+                    uniqueAppId = UNIQUE_APP_ID,
+                    deeplinkScheme = DEEPLINK_SCHEME,
+                )
+            } returns successResponse.asSuccess()
+            every {
+                successResponse.toUserState(
+                    previousUserState = SINGLE_USER_STATE_2,
+                    environmentUrlData = EnvironmentUrlDataJson.DEFAULT_US,
+                    passwordPassesPolicy = true,
+                )
+            } returns UserStateJson(
+                activeUserId = USER_ID_2,
+                accounts = mapOf(
+                    USER_ID_2 to ACCOUNT_1.copy(
+                        profile = ACCOUNT_1.profile.copy(userId = USER_ID_2, email = EMAIL_2),
+                    ),
+                ),
+            )
+
+            val result = repository.login(email = EMAIL, password = PASSWORD)
+
+            assertTrue(result is LoginResult.Error)
+            assertTrue((result as LoginResult.Error).error is AccountConflictException)
+            fakeAuthDiskSource.assertUserState(userState = SINGLE_USER_STATE_2)
+            fakeAuthDiskSource.assertAccountTokens(userId = USER_ID_2, accountTokens = null)
+            coVerify(exactly = 0) {
+                vaultRepository.lockVault(userId = any(), isUserInitiated = any())
+                vaultRepository.unlockVault(
+                    accountCryptographicState = any(),
+                    userId = any(),
+                    email = any(),
+                    kdf = any(),
+                    initUserCryptoMethod = any(),
+                    organizationKeys = any(),
+                )
+                vaultRepository.syncIfNecessary()
+            }
+        }
+
+    @Suppress("MaxLineLength")
+    @Test
+    fun `login get token succeeds for an existing account on the same server should lock the vault before unlocking it`() =
+        runTest {
+            fakeAuthDiskSource.userState = SINGLE_USER_STATE_1
+            val successResponse = GET_TOKEN_WITH_ACCOUNT_KEYS_RESPONSE_SUCCESS
+            coEvery {
+                authSdkSource.preLogin(email = EMAIL)
+            } returns PRE_LOGIN_SDK_SUCCESS.asSuccess()
+            coEvery {
+                identityService.getToken(
+                    email = EMAIL,
+                    authModel = IdentityTokenAuthModel.MasterPassword(
+                        username = EMAIL,
+                        password = PASSWORD_HASH,
+                    ),
+                    uniqueAppId = UNIQUE_APP_ID,
+                    deeplinkScheme = DEEPLINK_SCHEME,
+                )
+            } returns successResponse.asSuccess()
+            coEvery {
+                vaultRepository.unlockVault(
+                    accountCryptographicState = ACCOUNT_CRYPTOGRAPHIC_STATE_V2,
+                    userId = USER_ID_1,
+                    email = EMAIL,
+                    kdf = ACCOUNT_1.profile.toSdkParams(),
+                    initUserCryptoMethod = InitUserCryptoMethod.MasterPasswordUnlock(
+                        password = PASSWORD,
+                        masterPasswordUnlock = MOCK_MASTER_PASSWORD_UNLOCK,
+                    ),
+                    organizationKeys = null,
+                )
+            } returns VaultUnlockResult.Success
+            coEvery { vaultRepository.syncIfNecessary() } just runs
+            every {
+                successResponse.toUserState(
+                    previousUserState = SINGLE_USER_STATE_1,
+                    environmentUrlData = EnvironmentUrlDataJson.DEFAULT_US,
+                    passwordPassesPolicy = true,
+                )
+            } returns SINGLE_USER_STATE_1
+
+            val result = repository.login(email = EMAIL, password = PASSWORD)
+
+            assertEquals(LoginResult.Success, result)
+            coVerifyOrder {
+                vaultRepository.lockVault(userId = USER_ID_1, isUserInitiated = false)
+                vaultRepository.unlockVault(
+                    accountCryptographicState = ACCOUNT_CRYPTOGRAPHIC_STATE_V2,
+                    userId = USER_ID_1,
+                    email = EMAIL,
+                    kdf = ACCOUNT_1.profile.toSdkParams(),
+                    initUserCryptoMethod = InitUserCryptoMethod.MasterPasswordUnlock(
+                        password = PASSWORD,
+                        masterPasswordUnlock = MOCK_MASTER_PASSWORD_UNLOCK,
+                    ),
+                    organizationKeys = null,
+                )
+            }
+            fakeAuthDiskSource.assertUserState(userState = SINGLE_USER_STATE_1)
         }
 
     @Test
