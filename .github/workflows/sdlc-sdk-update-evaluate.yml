@@ -40,7 +40,7 @@ jobs:
 
       - name: Log in to Azure
         if: steps.gate.outputs.skip == 'false'
-        uses: bitwarden/gh-actions/azure-login@main
+        uses: bitwarden/gh-actions/azure-login@efda41013b58fed87cdda0edc8cb085dbc119405 # main
         with:
           subscription_id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
           tenant_id: ${{ secrets.AZURE_TENANT_ID }}
@@ -49,14 +49,14 @@ jobs:
       - name: Get Azure Key Vault secrets
         id: get-kv-secrets
         if: steps.gate.outputs.skip == 'false'
-        uses: bitwarden/gh-actions/get-keyvault-secrets@main
+        uses: bitwarden/gh-actions/get-keyvault-secrets@efda41013b58fed87cdda0edc8cb085dbc119405 # main
         with:
           keyvault: gh-org-bitwarden
           secrets: "ANTHROPIC-RESPONSE-API-KEY,BW-GHAPP-ID,BW-GHAPP-KEY"
 
       - name: Log out from Azure
         if: steps.gate.outputs.skip == 'false'
-        uses: bitwarden/gh-actions/azure-logout@main
+        uses: bitwarden/gh-actions/azure-logout@efda41013b58fed87cdda0edc8cb085dbc119405 # main
 
       - name: Generate GH App token
         if: steps.gate.outputs.skip == 'false'

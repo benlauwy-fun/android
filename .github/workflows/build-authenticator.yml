@@ -41,7 +41,7 @@ permissions:
 jobs:
   version:
     name: Calculate Version Name and Number
-    uses: bitwarden/android/.github/workflows/_version.yml@main
+    uses: ./.github/workflows/_version.yml
     with:
       app_codename: "bwa"
       base_version_number: 0
@@ -68,7 +68,7 @@ jobs:
           persist-credentials: false
 
       - name: Log in to Azure
-        uses: bitwarden/gh-actions/azure-login@main
+        uses: bitwarden/gh-actions/azure-login@efda41013b58fed87cdda0edc8cb085dbc119405 # main
         with:
           subscription_id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
           tenant_id: ${{ secrets.AZURE_TENANT_ID }}
@@ -76,7 +76,7 @@ jobs:
 
       - name: Get Azure Key Vault secrets
         id: get-kv-secrets
-        uses: bitwarden/gh-actions/get-keyvault-secrets@main
+        uses: bitwarden/gh-actions/get-keyvault-secrets@efda41013b58fed87cdda0edc8cb085dbc119405 # main
         with:
           keyvault: gh-android
           secrets: "BWA-AAB-KEYSTORE-STORE-PASSWORD,BWA-AAB-KEYSTORE-KEY-PASSWORD,BWA-APK-KEYSTORE-STORE-PASSWORD,BWA-APK-KEYSTORE-KEY-PASSWORD"
@@ -124,7 +124,7 @@ jobs:
           --name authenticator_play_store-creds.json --file ${{ github.workspace }}/secrets/authenticator_play_store-creds.json --output none
 
       - name: AZ Logout
-        uses: bitwarden/gh-actions/azure-logout@main
+        uses: bitwarden/gh-actions/azure-logout@efda41013b58fed87cdda0edc8cb085dbc119405 # main
 
       - name: Setup Android Build
         uses: ./.github/actions/setup-android-build
